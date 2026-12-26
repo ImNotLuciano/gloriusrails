@@ -85,7 +85,13 @@ async function fetchUp(url, opts = {}, timeoutMs = UPSTREAM_TIMEOUT_MS) {
     const r = await fetch(url, { ...opts, signal: ctl.signal,
       headers: { "User-Agent": UA, "Accept-Language": "en,it,ro,es,de,fr,nl",
                  ...(opts.headers || {}) } });
-    if (!r.ok) throw new Error("upstream HTTP " + r.status + " " + url.split("?")[0]);
+    if (!r.ok) {
+      let snippet = "";
+      try { snippet = (await r.text()).replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ").trim().slice(0, 160); } catch (e) {}
+      throw new Error("upstream HTTP " + r.status + " " + url.split("?")[0] +
+        (snippet ? " — " + snippet : ""));
+    }
     return r;
   } finally { clearTimeout(to); }
 }
@@ -237,7 +243,7 @@ function vtKnownStop(stops, idx) {
         return { stop: stops[j], coords: vtCoords.get(stops[j].id) };
   return null;
 }
-async function adapterIT(batch = 0) {
+async function adapterITViaggiaTreno(batch = 0) {
   const b = ((batch % VT_BATCHES) + VT_BATCHES) % VT_BATCHES;
   const stations = VT_STATIONS.slice(b * VT_BATCH_SIZE, (b + 1) * VT_BATCH_SIZE);
   const dateSeg = encodeURIComponent(vtDateStr());
@@ -334,6 +340,80 @@ async function adapterIT(batch = 0) {
   return out;
 }
 
+
+/* =====================================================================
+   BusOne proxy GTFS-RT (proxy.busone.app) — free for personal /
+   non-profit use with attribution ("BusOne (https://busone.app) and
+   the original data source"). WHY: ViaggiaTreno sits behind Akamai
+   bot protection — verified 2026-12-26: HTTP 403 "Access Denied" from
+   Cloudflare Worker egress AND from the build VM (all UAs, http+https),
+   so no header variant fixes Italy from CF. BusOne republishes
+   Trenitalia + Italo realtime (operator TripUpdates; vehicle
+   positions synthesized along the rail shape — NOT GPS, labelled
+   board-estimated) and Deutsche Bahn positions, CORS *, no key,
+   itself behind Cloudflare so Worker egress reaches it.
+   ===================================================================== */
+async function busoneVehicles(ns) {
+  const data = await fetchJSON(
+    "https://proxy.busone.app/" + ns + "/gtfs-rt/vehicle-positions.json",
+    { headers: { "Accept": "application/json",
+                 "User-Agent": "GloriusRails/1.0 (hobby train map; attribution BusOne)" } }, 20000);
+  return (data.entity || []).map(e => e.vehicle).filter(v =>
+    v && v.position && isFinite(v.position.latitude) && isFinite(v.position.longitude));
+}
+const IT_OPERATOR_BY_LABEL = { FR: "Trenitalia AV", FA: "Trenitalia AV",
+  FB: "Trenitalia AV", IC: "Trenitalia Intercity", ICN: "Trenitalia Intercity",
+  EC: "Trenitalia / ÖBB EC", REG: "Trenitalia Regionale", MET: "Trenitalia Regionale" };
+async function adapterITBusOne() {
+  const [ti, ntv] = await Promise.allSettled(
+    [busoneVehicles("trenitalia"), busoneVehicles("italo")]);
+  const out = [], errors = [];
+  const push = (v, operator, source) => {
+    const label = (v.vehicle && v.vehicle.label) || "Train";
+    const cat = label.split(" ")[0];
+    out.push(train({ id: "IT-" + ((v.vehicle && v.vehicle.id) || label.replace(/\s+/g, "")),
+      name: label, operator: operator || IT_OPERATOR_BY_LABEL[cat] || "Trenitalia",
+      country: "IT", lat: v.position.latitude, lon: v.position.longitude,
+      heading: v.position.bearing ?? null,
+      speed: v.position.speed == null ? null : v.position.speed * 3.6,
+      service: cat, source, positionType: "board-estimated" }));
+  };
+  if (ti.status === "fulfilled") ti.value.forEach(v => push(v, null,
+    "LIVE · Trenitalia realtime via BusOne (https://busone.app) — position estimated along track, not GPS"));
+  else errors.push("trenitalia: " + ti.reason.message);
+  if (ntv.status === "fulfilled") ntv.value.forEach(v => push(v, "Italo",
+    "LIVE · Italo realtime via BusOne (https://busone.app) — position estimated along track, not GPS"));
+  else errors.push("italo: " + ntv.reason.message);
+  if (!out.length) throw new Error("BusOne Italy empty (" + errors.join("; ") + ")");
+  out.meta = { batch: 0, batches: 1, source: "busone",
+    trenitalia: ti.status === "fulfilled" ? ti.value.length : 0,
+    italo: ntv.status === "fulfilled" ? ntv.value.length : 0,
+    ...(errors.length ? { partialErrors: errors } : {}) };
+  return out;
+}
+async function adapterIT(batch = 0) {
+  try { return await adapterITBusOne(); }
+  catch (e1) {
+    try { return await adapterITViaggiaTreno(batch); }
+    catch (e2) { throw new Error(e1.message + " | ViaggiaTreno fallback: " + e2.message); }
+  }
+}
+async function adapterDEBusOne() {
+  const vs = await busoneVehicles("deutschebahn");
+  if (!vs.length) throw new Error("BusOne Deutsche Bahn: no vehicle positions");
+  const out = vs.map(v => train({
+    id: "DE-" + ((v.vehicle && v.vehicle.id) || Math.random()),
+    name: "DB " + ((v.vehicle && v.vehicle.label) || ""),
+    operator: "Deutsche Bahn", country: "DE",
+    lat: v.position.latitude, lon: v.position.longitude,
+    heading: v.position.bearing ?? null,
+    speed: v.position.speed == null ? null : v.position.speed * 3.6,
+    source: "LIVE · Deutsche Bahn realtime via BusOne (https://busone.app)",
+    positionType: "board-estimated" }));
+  out.meta = { source: "busone", count: out.length };
+  return out;
+}
+
 /* =====================================================================
    🇷🇴 ROMANIA — CFR IRIS (appiris.infofer.ro), no key.
    ASP.NET postback flow adapted from FlashWebIT/cfr-iris-scraper
@@ -360,10 +440,23 @@ function hiddenField(html, name) {
   return m ? m[1] : "";
 }
 async function cfrBoard(stationId) {
-  const base = "https://appiris.infofer.ro/SosPlcRO.aspx";
+  // Variants tried in order; CF egress got HTTP 530 (origin DNS) and the
+  // build VM connection-closed on 2026-12-26 — diagnostics name each try.
+  const bases = ["https://appiris.infofer.ro/SosPlcRO.aspx",
+                 "http://appiris.infofer.ro/SosPlcRO.aspx"];
+  let lastErr = null;
+  for (const base of bases) {
+    try { return await cfrBoardFrom(base, stationId); }
+    catch (e) { lastErr = new Error(base + " -> " + e.message); }
+  }
+  throw lastErr || new Error("CFR IRIS unreachable");
+}
+async function cfrBoardFrom(base, stationId) {
   let cookie = "";
   const grab = async (url, opts = {}) => {
-    const r = await fetchUp(url, { ...opts, headers: { ...(opts.headers || {}),
+    const r = await fetchUp(url, { ...opts, headers: {
+      "Accept": "text/html,application/xhtml+xml", "Accept-Language": "ro-RO,ro;q=0.9,en;q=0.8",
+      "Referer": "https://www.infofer.ro/", ...(opts.headers || {}),
       ...(cookie ? { Cookie: cookie } : {}) } }, 20000);
     const sc = r.headers.get("set-cookie");
     if (sc) cookie = sc.split(";")[0];
@@ -631,20 +724,37 @@ async function adapterBE() {
 /* 🇭🇺 HUNGARY — MÁV EMMA OTP vehiclePositions (unofficial, no key,
    best-effort; official keyed route is BKK — see BACKEND.md). */
 async function adapterHU(env) {
-  const data = await fetchJSON(
-    "https://emma.mav.hu/otp2-backend/otp/routers/default/index/graphql", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query:
-        "{vehiclePositions(swLat:45.7,swLon:16.1,neLat:48.6,neLon:22.9,modes:[RAIL])" +
-        "{vehicleId lat lon speed heading label}}" }) }, 15000);
-  const vs = data?.data?.vehiclePositions || [];
-  if (!vs.length) throw new Error("MÁV EMMA: no rail vehicle positions returned" +
-    (env.BKK_API_KEY ? "" : " (add BKK_API_KEY for official boards)"));
-  return vs.filter(v => v.lat && v.lon).map(v => train({
-    id: "HU-" + v.vehicleId, name: "MÁV " + (v.label || v.vehicleId),
-    operator: "MÁV-START", country: "HU", lat: v.lat, lon: v.lon,
-    heading: v.heading ?? null, speed: v.speed == null ? null : v.speed * 3.6,
-    source: "LIVE · MÁV EMMA vehicle positions (unofficial)", positionType: "gps" }));
+  // EMMA is behind Dynatrace/bot protection: verified 2026-12-26 POST
+  // GraphQL = 405 from VM, 403 from CF egress; GET = 405. Try browser-like
+  // header variants anyway; diagnostics report each status honestly.
+  const url = "https://emma.mav.hu/otp2-backend/otp/routers/default/index/graphql";
+  const query = "{vehiclePositions(swLat:45.7,swLon:16.1,neLat:48.6,neLon:22.9,modes:[RAIL])" +
+    "{vehicleId lat lon speed heading label}}";
+  const attempts = [
+    { method: "POST", headers: { "Content-Type": "application/json",
+        "Accept": "application/json", "Origin": "https://emma.mav.hu",
+        "Referer": "https://emma.mav.hu/" },
+      body: JSON.stringify({ query }) },
+    { method: "POST", headers: { "Content-Type": "application/graphql",
+        "Accept": "application/json", "Referer": "https://emma.mav.hu/" },
+      body: query },
+  ];
+  const errors = [];
+  for (const opts of attempts) {
+    try {
+      const data = await fetchJSON(url, opts, 15000);
+      const vs = (data?.data?.vehiclePositions || []).filter(v => v.lat && v.lon);
+      if (vs.length) return vs.map(v => train({
+        id: "HU-" + v.vehicleId, name: "MÁV " + (v.label || v.vehicleId),
+        operator: "MÁV-START", country: "HU", lat: v.lat, lon: v.lon,
+        heading: v.heading ?? null, speed: v.speed == null ? null : v.speed * 3.6,
+        source: "LIVE · MÁV EMMA vehicle positions (unofficial)", positionType: "gps" }));
+      errors.push("empty vehiclePositions" +
+        (data?.errors ? ": " + JSON.stringify(data.errors).slice(0, 160) : ""));
+    } catch (e) { errors.push(e.message); }
+  }
+  throw new Error("MÁV EMMA blocked (" + errors.join(" | ") + ")" +
+    (env.BKK_API_KEY ? "" : " — add BKK_API_KEY for official boards"));
 }
 
 /* =====================================================================
@@ -886,7 +996,7 @@ async function adapterAT() {
 
 /* ---------------- adapter registry ---------------- */
 const ADAPTERS = {
-  IT: { label: "🇮🇹 Italy · ViaggiaTreno (144 stations, batched)", needsKey: false, fn: (env, opts) => adapterIT(opts && opts.batch) },
+  IT: { label: "🇮🇹 Italy · Trenitalia+Italo via BusOne (ViaggiaTreno fallback)", needsKey: false, fn: (env, opts) => adapterIT(opts && opts.batch) },
   RO: { label: "🇷🇴 Romania · CFR IRIS", needsKey: false, fn: env => adapterRO(env) },
   ES: { label: "🇪🇸 Spain · Renfe GTFS-RT", needsKey: false, fn: () => adapterES() },
   IE: { label: "🇮🇪 Ireland · Irish Rail", needsKey: false, fn: () => adapterIE() },
@@ -894,8 +1004,9 @@ const ADAPTERS = {
   US: { label: "🇺🇸 USA · SEPTA + MBTA CR + MTA LIRR/Metro-North", needsKey: false, fn: () => adapterUS() },
   HU: { label: "🇭🇺 Hungary · MÁV EMMA (unofficial)", needsKey: false,
         secrets: ["BKK_API_KEY"], fn: env => adapterHU(env) },
-  DE: { label: "🇩🇪 Germany · DB", needsKey: true,
-        secrets: ["DB_CLIENT_ID", "DB_API_KEY"], fn: env => adapterDE(env) },
+  DE: { label: "🇩🇪 Germany · Deutsche Bahn via BusOne (DB key = boards)", needsKey: false,
+        secrets: ["DB_CLIENT_ID", "DB_API_KEY"],
+        fn: env => (env.DB_CLIENT_ID && env.DB_API_KEY) ? adapterDE(env) : adapterDEBusOne() },
   FR: { label: "🇫🇷 France · SNCF/Navitia", needsKey: true,
         secrets: ["SNCF_API_KEY"], fn: env => adapterFR(env) },
   NL: { label: "🇳🇱 Netherlands · NS", needsKey: true,
@@ -950,7 +1061,7 @@ export default {
           ...(a.note ? { note: a.note } : {}) };
       return json(req, { service: "GloriusRails backend", ok: true,
         fetchedAt: new Date().toISOString(), adapters,
-        usage: "/api/trains  ·  /api/trains?country=IT&batch=0 (Italy rotates batches; site accumulates)" });
+        usage: "/api/trains  ·  /api/trains?country=IT (Trenitalia+Italo via BusOne; ViaggiaTreno batch fallback)" });
     }
 
     if (path === "/api/trains") {

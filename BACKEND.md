@@ -158,3 +158,17 @@ Indian Railways (no open position API).
   heavy-rail coverage beyond what agency GTFS-RT already gives us;
   documented only. The useful pattern is the same one we use:
   agency GTFS/GTFS-RT directly, honest position classes.
+
+
+## Update 2026-12-26 (Worker deployed)
+Worker live at https://gloriusrails.vogliosoldi10078.workers.dev and baked
+into the site as default WORKER_URL. Verified: ES ~350 Renfe GPS, CA VIA,
+IE empty on holiday. Italy: ViaggiaTreno is Akamai-blocked from Cloudflare
+egress (403 Access Denied, all header variants) — adapter now uses BusOne
+proxy GTFS-RT (proxy.busone.app/trenitalia + /italo, free personal/non-profit
+with attribution; positions estimated along track, not GPS) with
+ViaggiaTreno as fallback. Germany likewise via BusOne when no DB key.
+RO CFR IRIS: origin unreachable (CF 530 / VM connection closed) — https+http
+variants tried, diagnostics in adapter error. HU MÁV EMMA: bot-protected
+(403 CF / 405 VM) — header variants tried; BKK_API_KEY remains official route.
+Re-paste cloudflare-worker.js after this update for IT/DE to go live.

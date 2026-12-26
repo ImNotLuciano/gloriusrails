@@ -247,12 +247,12 @@ const TILES = {
 };
 
 /* ---------- Backend Worker (optional live-data unlock) ----------
-   Paste your deployed Cloudflare Worker URL here, OR open the site with
-   ?worker=https://gloriusrails.<you>.workers.dev , OR paste it in
-   Filters -> Backend Worker URL (saved in localStorage). Empty = the
-   site runs exactly as before (3 browser feeds + scheduled world).
+   Mohamed's deployed Worker is baked in below so every visitor gets
+   IT/ES/IE/CA/US/DE live without pasting. Override with
+   ?worker=https://…workers.dev or Filters -> Backend Worker URL
+   (saved in localStorage; clear the box to return to the default).
    Setup guide: BACKEND.md. Keys live only as Worker secrets. */
-const WORKER_URL = ""; // <-- Mohamed: paste Worker URL between the quotes
+const WORKER_URL = "https://gloriusrails.vogliosoldi10078.workers.dev"; // deployed 2026-12-26; override via ?worker= or Filters box
 function workerBase(){
   const q=new URLSearchParams(location.search).get("worker");
   if(q){ try{localStorage.setItem("gr_worker",q);}catch(e){} return q.replace(/\/+$/,""); }
@@ -1471,7 +1471,7 @@ function updateFeedStatus(){
       if(a.error) return "🟠 "+a.label+": "+a.error;
       const acc=workerLiveCount(cc);
       return "🟢 <b>"+a.label+"</b>: "+acc+" LIVE trains accumulated"+
-        (cc==="IT"?" (batch "+workerBatch+"/"+workerBatches+" rotating, 144 stations)":"")+
+        (cc==="IT"&&workerBatches>1?" (batch "+workerBatch+"/"+workerBatches+" rotating)":"")+
         (WORKER_LIVE_COUNTRIES.has(cc)?" (scheduled hidden for "+cc+")":"");
     }).join("<br>");
   $("feedstatus").innerHTML="<b>Real LIVE feeds</b> (free, no key)<br>"+lines.join("<br>")+
@@ -2379,7 +2379,7 @@ setInterval(refreshLiveFeeds,60000);
 const wIn=$("workerUrl"); if(wIn) wIn.value=workerBase();
 const wBtn=$("workerSave");
 if(wBtn) wBtn.onclick=()=>{ const v=(wIn.value||"").trim().replace(/\/+$/,"");
-  try{ v?localStorage.setItem("gr_worker",v):localStorage.removeItem("gr_worker"); }catch(e){}
+  try{ (v&&v!==WORKER_URL)?localStorage.setItem("gr_worker",v):localStorage.removeItem("gr_worker"); }catch(e){}
   workerBatch=0; refreshWorker(); refreshWorkerOthers(); };
 refreshWorker(); refreshWorkerOthers();
 setInterval(refreshWorker,15000);       // Italy batch rotation
