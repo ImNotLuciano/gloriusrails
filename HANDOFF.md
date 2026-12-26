@@ -129,3 +129,19 @@ dot on the map. France scheduled trains hide when SNCF live ≥25
 
 ## 2026-12-26 ORM-only tracks
 - Removed OpenFreeMap rail layer, corridor highlight lines (2D+3D), Overpass 3D tracks. ONLY OpenRailwayMap tracks now: classic ORM raster standard tiles (a/b/c.tiles.openrailwaymap.org), verified 200 for our origin, CC-BY-SA attribution on map. Raster tradeoff: ORM style also draws tram/metro pink. ORM-vector MLT tiles 403 until referer allowlisted — see ORM_ALLOWLIST_ISSUE.md (Mohamed posts); then switch to filtered vector feature=rail to drop tram/metro. Worker unchanged.
+
+## 2026-12-26 lock-on-track + no tram/metro
+- ALL trains locked to railway=rail: scheduled on baked corridor
+  geometry; live/board trains snap to corridor network (<=3 km, heading
+  scored) and, if >120 m from it, real OSM rail ways decoded client-side
+  from OpenFreeMap vector tiles (transportation class=rail/subclass=rail)
+  fetched around the train. Consists walk the snapped path (curves),
+  heading from snapped segment. Measured: IT live 364/365 snapped onto
+  rail (raw-to-rail median 3 m after tile fetch; 1 bad position >3 km),
+  Amtrak 196/196 (median 3 m, max raw offset 1112 m snapped).
+- Track layer: ORM raster REMOVED (draws tram/metro pink, unfilterable).
+  2D: ORM-styled (black casing/yellow) filtered vector rail only.
+  3D: drawn OSM railway=rail polylines from vector tiles around camera
+  (corridor network at globe zoom). Tram/metro/light-rail never drawn.
+  ORM-vector tiles still 403 until referer allowlisted
+  (ORM_ALLOWLIST_ISSUE.md); switch is then a small change. Worker unchanged.

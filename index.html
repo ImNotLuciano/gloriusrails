@@ -160,7 +160,7 @@
   <label class="frow"><input type="checkbox" id="fPassenger" checked> Passenger trains</label>
   <label class="frow"><input type="checkbox" id="fFreight" checked> Freight trains</label>
   <label class="frow"><input type="checkbox" id="fLiveOnly"> LIVE only (real feeds)</label>
-  <label class="frow"><input type="checkbox" id="fRailLines" checked> OpenRailwayMap tracks</label>
+  <label class="frow"><input type="checkbox" id="fRailLines" checked> Railway tracks only (no tram/metro)</label>
   <div class="flabel" style="margin-top:12px">Country</div>
   <select id="fCountry"><option value="">🌍 All countries</option></select>
   <div class="flabel">Region</div>
@@ -200,7 +200,7 @@
   <div><span class="dot" style="background:#bf5af2"></span>Freight corridor</div>
   <div><span class="badge live">LIVE</span> real feed &nbsp;<span class="badge sched">SCHEDULED (EST.)</span> interpolated</div>
 </div>
-<div id="hint" class="glass">Drag to rotate · scroll to zoom · click any train dot<br>Satellite/Dark © Esri · Tracks: Data © OpenStreetMap contributors, Style © OpenRailwayMap (CC-BY-SA 2.0)</div>
+<div id="hint" class="glass">Drag to rotate · scroll to zoom · click any train dot<br>Satellite/Dark © Esri · Tracks (railway only, no tram/metro): Data © OpenStreetMap contributors · OpenFreeMap, style after OpenRailwayMap</div>
 <div id="jumpbar"></div>
 <div id="tooltip" class="glass"></div>
 
@@ -246,15 +246,12 @@ const TILES = {
           credit:"Esri, HERE, Garmin, FAO, NOAA, USGS, OpenStreetMap contributors", maxZoom:16},
   darkRef:{url:"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
           credit:"Esri, HERE, Garmin, FAO, NOAA, USGS", maxZoom:16},
-  // Rail tracks: ONLY OpenRailwayMap (Mohamed's order 2026-12-26).
-  // Classic ORM raster "standard" style — loads for our origin today,
-  // exact OSM alignment, every track worldwide. ORM-vector MLT tiles
-  // (openrailwaymap.app) 403 until our referer is allowlisted via a
-  // GitHub issue (see ORM_ALLOWLIST_ISSUE.md); switch to filtered
-  // vector (feature=rail) once approved. Raster tradeoff: ORM style
-  // also draws tram/metro in pink — unavoidable in raster.
-  orm:{url:"https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png",
-       credit:"Data © OpenStreetMap contributors, Style © OpenRailwayMap (CC-BY-SA 2.0)", maxZoom:19}
+  // Rail tracks: railway=rail ONLY, ORM-styled, tram/metro excluded.
+  // Drawn from OSM vector data (same data OpenRailwayMap uses) filtered
+  // class=rail/subclass=rail. ORM raster is NOT used (it draws tram/
+  // metro pink and cannot be filtered); ORM-vector tiles 403 our
+  // referer until allowlisted (see ORM_ALLOWLIST_ISSUE.md).
+  orm:{credit:"Data © OpenStreetMap contributors · OpenFreeMap, Style after OpenRailwayMap (CC-BY-SA 2.0)", maxZoom:19}
 };
 
 /* ---------- Backend Worker (optional live-data unlock) ----------
@@ -1013,41 +1010,188 @@ function easedDist(c,d){
   const seg=(sc[i]-sc[i-1])||1, u=(d-sc[i-1])/seg, k=0.35;
   return sc[i-1]+seg*(u-k*Math.sin(2*Math.PI*u)/(2*Math.PI));
 }
-/* Snap a live GPS/board position to the nearest baked corridor track
-   within 300 m (known corridor geometry); heading from track tangent. */
-let _snapGrid=null;
-function snapToTrack(lat,lon){
-  if(!_snapGrid){ _snapGrid=new Map();
-    for(const c of CORRIDORS) for(let i=1;i<c.points.length;i++){
-      const a=c.points[i-1],b=c.points[i];
-      const key=Math.floor(a[0]*20)+":"+Math.floor(a[1]*20);
-      if(!_snapGrid.has(key)) _snapGrid.set(key,[]);
-      _snapGrid.get(key).push([a,b]);
-    } }
-  let best=null,bd=0.3; // km
-  for(let gx=-1;gx<=1;gx++) for(let gy=-1;gy<=1;gy++){
+/* ===== LOCK ONTO REAL TRACK (worldwide) =====
+   Every non-corridor train (live GPS, board-estimated) is snapped to
+   actual railway=rail geometry: first the baked corridor network, and
+   if that is >120 m away, real OSM rail ways decoded from OpenFreeMap
+   vector tiles (transportation class=rail, subclass=rail — tram/metro/
+   light_rail excluded) fetched around the train. Heading from the
+   snapped segment; the whole consist walks the snapped path, so cars
+   follow curves on the rails instead of a straight line behind. */
+function makePath(points){
+  const segLen=[],cum=[0];
+  for(let i=1;i<points.length;i++){ const L=haversine(points[i-1],points[i]); segLen.push(L); cum.push(cum[i-1]+L); }
+  return {points,segLen,cum,lengthKm:cum[cum.length-1]};
+}
+function pointAtPath(path,d){
+  d=Math.max(0,Math.min(path.lengthKm,d));
+  let lo=1,hi=path.cum.length-1;
+  while(lo<hi){ const mid=(lo+hi)>>1; if(path.cum[mid]<d) lo=mid+1; else hi=mid; }
+  const i=Math.max(1,lo), t=path.segLen[i-1]?(d-path.cum[i-1])/path.segLen[i-1]:0;
+  const a=path.points[i-1],b=path.points[i];
+  return {lat:a[0]+(b[0]-a[0])*t,lon:a[1]+(b[1]-a[1])*t,
+    bearing:Math.atan2((b[1]-a[1])*Math.cos(a[0]*D2R),b[0]-a[0])};
+}
+let _snapGrid=null; const _snapPaths=[];
+function addSnapPath(path){
+  if(!path||path.points.length<2) return;
+  _snapPaths.push(path);
+  if(!_snapGrid) _snapGrid=new Map();
+  for(let i=1;i<path.points.length;i++){
+    const a=path.points[i-1];
+    const key=Math.floor(a[0]*20)+":"+Math.floor(a[1]*20);
+    if(!_snapGrid.has(key)) _snapGrid.set(key,[]);
+    _snapGrid.get(key).push([path,i]);
+  }
+}
+function ensureSnapGrid(){
+  if(_snapGrid) return;
+  _snapGrid=new Map();
+  for(const c of CORRIDORS) addSnapPath(makePath(c.points));
+}
+function snapToTrack(lat,lon,headingDeg){
+  ensureSnapGrid();
+  let best=null,bestScore=1e9;
+  const maxR=2; // cells of 0.05deg -> search ~ +/-10 km, accept <=3 km
+  for(let gx=-maxR;gx<=maxR;gx++) for(let gy=-maxR;gy<=maxR;gy++){
     const cell=_snapGrid.get((Math.floor(lat*20)+gx)+":"+(Math.floor(lon*20)+gy));
     if(!cell) continue;
-    for(const [a,b] of cell){
+    for(const [path,i] of cell){
+      const a=path.points[i-1],b=path.points[i];
       const kx=111.32*Math.cos(lat*D2R),ky=110.54;
       const ax=(a[1]-lon)*kx,ay=(a[0]-lat)*ky,bx=(b[1]-lon)*kx,by=(b[0]-lat)*ky;
       const dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy||1e-9;
       const u=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L2));
       const px=ax+dx*u,py=ay+dy*u,d=Math.hypot(px,py);
-      if(d<bd){ bd=d; best={lat:lat+py/ky,lon:lon+px/kx,
-        bearing:Math.atan2((b[1]-a[1])*Math.cos(a[0]*D2R),b[0]-a[0])}; }
+      if(d>3) continue;
+      const segBearing=Math.atan2((b[1]-a[1])*Math.cos(a[0]*D2R),b[0]-a[0]);
+      let dir=1,penalty=0;
+      if(isFinite(headingDeg)&&headingDeg!==null&&headingDeg!==undefined){
+        const h=headingDeg*D2R;
+        let diff=Math.abs(((segBearing-h)%(2*Math.PI)+3*Math.PI)%(2*Math.PI)-Math.PI);
+        if(diff>Math.PI/2){ dir=-1; diff=Math.PI-diff; }
+        penalty=(diff/(Math.PI/2))*0.25; // km-equivalent: prefer aligned track
+      }
+      const score=d+penalty;
+      if(score<bestScore){ bestScore=score;
+        best={lat:lat+py/ky,lon:lon+px/kx,path,dir,distKm:d,
+          arc:path.cum[i-1]+u*path.segLen[i-1],
+          bearing:dir>0?segBearing:segBearing+Math.PI};
+      }
     }
   }
   return best;
 }
+/* --- Minimal MVT decoder + OpenFreeMap rail-tile fetching --- */
+function _pbVarint(buf,pos){ let result=0,shift=0;
+  while(true){ const b=buf[pos++]; result+=(b&0x7f)*Math.pow(2,shift);
+    if(!(b&0x80)) break; shift+=7; }
+  return [result,pos]; }
+function decodeRailTile(buf,tx,ty,z){
+  // Returns array of paths (lat/lon point arrays), railway=rail only.
+  const paths=[];
+  function fields(b,start,end){ const out=[]; let pos=start;
+    while(pos<end){ let key; [key,pos]=_pbVarint(b,pos);
+      const num=key>>3,wire=key&7;
+      if(wire===0){ let v; [v,pos]=_pbVarint(b,pos); out.push([num,v]); }
+      else if(wire===2){ let len; [len,pos]=_pbVarint(b,pos);
+        out.push([num,b.subarray(pos,pos+len)]); pos+=len; }
+      else if(wire===5){ out.push([num,b.subarray(pos,pos+4)]); pos+=4; }
+      else if(wire===1){ out.push([num,b.subarray(pos,pos+8)]); pos+=8; }
+      else break; }
+    return out; }
+  const str=b=>new TextDecoder().decode(b);
+  for(const [num,layerBuf] of fields(buf,0,buf.length)){
+    if(num!==3) continue;
+    let name="",extent=4096; const keys=[],values=[],features=[];
+    for(const [fn,fv] of fields(layerBuf,0,layerBuf.length)){
+      if(fn===1) name=str(fv);
+      else if(fn===2) features.push(fv);
+      else if(fn===3) keys.push(str(fv));
+      else if(fn===4){ let val=null;
+        for(const [vn,vv] of fields(fv,0,fv.length)){
+          if(vn===1) val=str(vv);
+          else if(vn===4||vn===5) val=vv;
+          else if(vn===7) val=!!vv; }
+        values.push(val); }
+      else if(fn===5) extent=fv;
+    }
+    if(name!=="transportation") continue;
+    const n=Math.pow(2,z);
+    for(const fBuf of features){
+      let type=0; const tags=[],geom=[];
+      for(const [fn,fv] of fields(fBuf,0,fBuf.length)){
+        if(fn===2){ let pos=0; while(pos<fv.length){ let v; [v,pos]=_pbVarint(fv,pos); tags.push(v); } }
+        else if(fn===3) type=fv;
+        else if(fn===4){ let pos=0; while(pos<fv.length){ let v; [v,pos]=_pbVarint(fv,pos); geom.push(v); } }
+      }
+      if(type!==2) continue;
+      const props={};
+      for(let i=0;i+1<tags.length;i+=2) props[keys[tags[i]]]=values[tags[i+1]];
+      if(props.class!=="rail"||props.subclass!=="rail") continue; // no tram/metro/light_rail
+      let x=0,y=0; const rings=[]; let ring=null;
+      for(let i=0;i<geom.length;){
+        const cmd=geom[i]&7,count=geom[i]>>3; i++;
+        if(cmd===1||cmd===2){ for(let k=0;k<count;k++){
+            const dx=(geom[i]>>1)^-(geom[i]&1),dy=(geom[i+1]>>1)^-(geom[i+1]&1); i+=2;
+            x+=dx; y+=dy;
+            if(cmd===1){ ring=[]; rings.push(ring); }
+            const lon=(tx+x/extent)/n*360-180;
+            const lat=Math.atan(Math.sinh(Math.PI*(1-2*(ty+y/extent)/n)))/D2R;
+            ring.push([lat,lon]); } }
+        else if(cmd===7){ /* close path: ignore */ }
+        else break;
+      }
+      for(const r of rings) if(r.length>1) paths.push(r);
+    }
+  }
+  return paths;
+}
+let _tileTemplate=null,_tileTemplateP=null;
+function railTileTemplate(){
+  if(_tileTemplate) return Promise.resolve(_tileTemplate);
+  if(!_tileTemplateP) _tileTemplateP=fetch("https://tiles.openfreemap.org/planet")
+    .then(r=>r.json()).then(j=>{ _tileTemplate=j.tiles[0]; return _tileTemplate; })
+    .catch(()=>{ _tileTemplate="https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"; return _tileTemplate; });
+  return _tileTemplateP;
+}
+const _railTilesFetched=new Set(),_railTileQueue=[]; let _railTileBusy=0;
+function queueRailTiles(lat,lon){
+  const z=14,n=Math.pow(2,z);
+  const tx=Math.floor((lon+180)/360*n);
+  const ty=Math.floor((1-Math.asinh(Math.tan(lat*D2R))/Math.PI)/2*n);
+  for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){
+    const key=z+"/"+(tx+dx)+"/"+(ty+dy);
+    if(_railTilesFetched.has(key)) continue;
+    _railTilesFetched.add(key);
+    _railTileQueue.push([z,tx+dx,ty+dy]);
+  }
+  pumpRailTiles();
+}
+function pumpRailTiles(){
+  while(_railTileBusy<4&&_railTileQueue.length){
+    const [z,tx,ty]=_railTileQueue.shift(); _railTileBusy++;
+    railTileTemplate().then(tpl=>{
+      const url=tpl.replace("{z}",z).replace("{x}",tx).replace("{y}",ty);
+      return fetch(url).then(r=>r.ok?r.arrayBuffer():null);
+    }).then(ab=>{
+      if(ab) for(const pts of decodeRailTile(new Uint8Array(ab),tx,ty,z))
+        addSnapPath(makePath(pts));
+      // force re-snap of all live trains on next frame
+      for(const t of TRAINS) if(!t.corridorId) t._snapLat=undefined;
+    }).catch(()=>{}).finally(()=>{ _railTileBusy--; pumpRailTiles(); });
+  }
+}
 function headPos(t){
   if(t.corridorId){ const c=corridorById[t.corridorId]; return pointAt(c,easedDist(c,t.progress*c.lengthKm)); }
-  if(t._snapLat===undefined||Math.abs(t._snapLat-t.lat)>0.002||Math.abs(t._snapLon-t.lon)>0.002){
-    const sn=snapToTrack(t.lat,t.lon);
+  if(t._snapLat===undefined||Math.abs(t._snapLat-t.lat)>0.001||Math.abs(t._snapLon-t.lon)>0.001){
+    const sn=snapToTrack(t.lat,t.lon,t.heading);
     t._snapped=sn; t._snapLat=t.lat; t._snapLon=t.lon;
+    // Off the corridor network (or far from it): fetch the real OSM
+    // rail ways around this train and re-snap when they arrive.
+    if(!sn||sn.distKm>0.12) queueRailTiles(t.lat,t.lon);
   }
-  if(t._snapped) return {lat:t._snapped.lat,lon:t._snapped.lon,
-    bearing:((t.heading||0)*D2R)};
+  if(t._snapped) return {lat:t._snapped.lat,lon:t._snapped.lon,bearing:t._snapped.bearing};
   return {lat:t.lat, lon:t.lon, bearing:(t.heading||0)*D2R};
 }
 function consistPoints(t,spacingKm,maxCars){
@@ -1056,12 +1200,22 @@ function consistPoints(t,spacingKm,maxCars){
     const c=corridorById[t.corridorId], headDist=easedDist(c,t.progress*c.lengthKm);
     for(let i=0;i<cars;i++) pts.push({...pointAt(c,headDist-t.dir*i*spacingKm),car:i});
   } else {
-    const h=headPos(t), back=h.bearing+Math.PI;
-    for(let i=0;i<cars;i++){
-      const d=i*spacingKm;
-      pts.push({lat:h.lat+Math.cos(back)*d/111.32,
-                lon:h.lon+Math.sin(back)*d/(111.32*Math.max(.2,Math.cos(h.lat*D2R))),
-                bearing:(t.heading||0)*D2R, car:i});
+    headPos(t); // ensure snapped
+    const sn=t._snapped;
+    if(sn){
+      for(let i=0;i<cars;i++){
+        const p=pointAtPath(sn.path,sn.arc-sn.dir*i*spacingKm);
+        pts.push({lat:p.lat,lon:p.lon,
+          bearing:sn.dir>0?p.bearing:p.bearing+Math.PI,car:i});
+      }
+    } else {
+      const h=headPos(t), back=h.bearing+Math.PI;
+      for(let i=0;i<cars;i++){
+        const d=i*spacingKm;
+        pts.push({lat:h.lat+Math.cos(back)*d/111.32,
+                  lon:h.lon+Math.sin(back)*d/(111.32*Math.max(.2,Math.cos(h.lat*D2R))),
+                  bearing:h.bearing, car:i});
+      }
     }
   }
   return pts;
@@ -1801,16 +1955,66 @@ function applyBase3d(){
   if(state.base!=="sat")
     darkRefLayer3d=viewer.imageryLayers.addImageryProvider(cesiumProvider(TILES.darkRef));
 }
-let ormLayer3d=null;
+/* 3D rail tracks: railway=rail ONLY. ORM raster also draws tram/metro
+   and cannot be filtered, so in 3D we draw the real OSM rail ways
+   (decoded from vector tiles around the camera, same data ORM uses)
+   as ORM-styled polylines. Corridor geometry covers far/globe zoom. */
+let railLines3d=null,_rail3dKey="";
 function applyRail3d(){
   if(!viewer) return;
-  if(state.railLines&&!ormLayer3d){
-    ormLayer3d=viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
-      url:"https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png",
-      subdomains:["a","b","c"], maximumLevel:19,
-      credit:"Data © OpenStreetMap contributors, Style © OpenRailwayMap (CC-BY-SA 2.0)"}));
+  if(railLines3d) railLines3d.show=state.railLines;
+  if(state.railLines) refreshRail3d();
+}
+function refreshRail3d(){
+  if(!viewer||!state.railLines) return;
+  const h=cameraHeight();
+  if(h>2500000){ // globe: corridor network lines only (all railway=rail)
+    if(_rail3dKey==="globe") return; _rail3dKey="globe";
+    drawRail3d(CORRIDORS.map(c=>c.points));
+    return;
   }
-  if(ormLayer3d) ormLayer3d.show=state.railLines;
+  const carto=viewer.camera.positionCartographic;
+  const lat=carto.latitude/D2R,lon=carto.longitude/D2R;
+  const z=h>400000?10:h>120000?12:14;
+  const n=Math.pow(2,z);
+  const tx=Math.floor((lon+180)/360*n);
+  const ty=Math.floor((1-Math.asinh(Math.tan(lat*D2R))/Math.PI)/2*n);
+  const key=z+"/"+tx+"/"+ty;
+  if(key===_rail3dKey) return; _rail3dKey=key;
+  const span=h>400000?2:3, jobs=[];
+  railTileTemplate().then(tpl=>{
+    for(let dx=-span;dx<=span;dx++) for(let dy=-span;dy<=span;dy++){
+      const url=tpl.replace("{z}",z).replace("{x}",tx+dx).replace("{y}",ty+dy);
+      jobs.push(fetch(url).then(r=>r.ok?r.arrayBuffer():null)
+        .then(ab=>ab?decodeRailTile(new Uint8Array(ab),tx+dx,ty+dy,z):[])
+        .catch(()=>[]));
+    }
+    return Promise.all(jobs);
+  }).then(all=>{
+    if(_rail3dKey!==key) return;
+    const paths=[].concat(...all);
+    for(const pts of paths) addSnapPath(makePath(pts)); // also feeds snapping
+    drawRail3d(paths);
+  }).catch(()=>{});
+}
+function drawRail3d(paths){
+  if(!viewer) return;
+  if(railLines3d){ viewer.scene.primitives.remove(railLines3d); railLines3d=null; }
+  const col=new Cesium.PolylineCollection();
+  for(const pts of paths){
+    if(pts.length<2) continue;
+    // simplify very dense corridor geometry for globe rendering
+    const step=pts.length>400?Math.ceil(pts.length/400):1;
+    const flat=[];
+    for(let i=0;i<pts.length;i+=step) flat.push(pts[i][1],pts[i][0]);
+    const last=pts[pts.length-1];
+    if(flat[flat.length-2]!==last[1]||flat[flat.length-1]!==last[0]) flat.push(last[1],last[0]);
+    col.add({positions:Cesium.Cartesian3.fromDegreesArray(flat),
+      width:2.2,material:Cesium.Material.fromType("Color",
+        {color:Cesium.Color.fromCssColorString("#f7c948").withAlpha(0.9)})});
+  }
+  railLines3d=viewer.scene.primitives.add(col);
+  railLines3d.show=state.railLines;
 }
 /* Track-level height: sample scene/terrain height (buildings/terrain
    when enabled, ellipsoid otherwise) with a small cache; models sit ON
@@ -1851,6 +2055,7 @@ function nearbyTrains(maxN){
 }
 function updateTrains3d(){
   if(!viewer) return;
+  refreshRail3d();
   
   const h=cameraHeight();
   for(const t of TRAINS){
@@ -2013,11 +2218,7 @@ function initMapLibre(){
         darkRef:{type:"raster",tiles:[TILES.darkRef.url],tileSize:256,maxzoom:16,attribution:TILES.darkRef.credit},
         openfreemap:{type:"vector",url:"https://tiles.openfreemap.org/planet",
           attribution:"© OpenStreetMap contributors · OpenFreeMap"},
-        orm:{type:"raster",tiles:["https://a.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png",
-          "https://b.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png",
-          "https://c.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png"],
-          tileSize:256,maxzoom:19,
-          attribution:"Data © OpenStreetMap contributors, Style © OpenRailwayMap (CC-BY-SA 2.0)"},
+
         dem:{type:"raster-dem",tiles:["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
           encoding:"terrarium",tileSize:256,maxzoom:15,
           attribution:"Terrain: Mapzen/AWS Open Data (SRTM/GMTED)"},
@@ -2045,10 +2246,22 @@ function initMapLibre(){
             "fill-extrusion-height":["coalesce",["get","render_height"],10],
             "fill-extrusion-base":["coalesce",["get","render_min_height"],0],
             "fill-extrusion-opacity":0.92}},
-        // ONLY OpenRailwayMap tracks (raster standard style, exact
-        // alignment, every track worldwide). No other rail layer.
-        {id:"rail-orm",type:"raster",source:"orm",
-          paint:{"raster-opacity":0.95,"raster-fade-duration":0}},
+        // Railway tracks ONLY (railway=rail): OSM data — the same data
+        // OpenRailwayMap draws — styled like ORM standard (black casing,
+        // yellow line), filtered class=rail/subclass=rail so tram, metro
+        // and light-rail lines are NEVER drawn. ORM's own vector tiles
+        // 403 our referer until allowlisted (ORM_ALLOWLIST_ISSUE.md);
+        // their raster cannot filter tram/metro, so it is not used.
+        {id:"rail-casing",type:"line",source:"openfreemap","source-layer":"transportation",
+          filter:["all",["==",["get","class"],"rail"],["==",["get","subclass"],"rail"]],
+          layout:{"line-cap":"round","line-join":"round"},
+          paint:{"line-color":"#111111","line-opacity":0.9,
+            "line-width":["interpolate",["linear"],["zoom"],5,1.2,9,2.4,13,3.6,16,6.5]}},
+        {id:"rail-orm",type:"line",source:"openfreemap","source-layer":"transportation",
+          filter:["all",["==",["get","class"],"rail"],["==",["get","subclass"],"rail"]],
+          layout:{"line-cap":"round","line-join":"round"},
+          paint:{"line-color":"#f7c948","line-opacity":0.95,
+            "line-width":["interpolate",["linear"],["zoom"],5,0.6,9,1.2,13,1.9,16,3.6]}},
         {id:"consist-line",type:"line",source:"consistLines",layout:{"line-cap":"round","line-join":"round"},
           paint:{"line-color":["get","color"],"line-width":["interpolate",["linear"],["zoom"],6,2,10,3.5,14,5],"line-opacity":.95}},
         {id:"car-points",type:"circle",source:"carPoints",maxzoom:9,
@@ -2126,8 +2339,9 @@ function applyBase2d(){
 }
 function applyRail2d(){
   if(!map||!mapReady) return;
-  if(map.getLayer("rail-orm"))
-    map.setLayoutProperty("rail-orm","visibility",state.railLines?"visible":"none");
+  for(const id of ["rail-orm","rail-casing"])
+    if(map.getLayer(id))
+      map.setLayoutProperty(id,"visibility",state.railLines?"visible":"none");
 }
 let last2dUpdate=0;
 function updateTrains2d(force){
