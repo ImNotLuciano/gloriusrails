@@ -5,11 +5,10 @@ worldwide** — with **strict rail-only filtering**: buses, metros/subways,
 trams/streetcars, light rail and ferries are rejected at ingestion and never
 rendered.
 
-> **v3: thousands of trains, real LIVE feeds where the browser can reach
-> them, schedule-estimated everywhere else — honestly labelled.**
-> Real satellite globe + real rail lines (internet required, no API keys).
-> Publish the folder as-is on GitHub Pages, or serve it locally.
-> **Not published to GitHub yet** — that happens when the owner says so.
+> **Live at https://imnotluciano.github.io/gloriusrails/**
+> Thousands of trains, real LIVE feeds where the browser can reach them,
+> schedule-estimated everywhere else — honestly labelled. Real satellite
+> globe + real rail geometry (internet required, no API keys).
 
 ## How many trains?
 
@@ -24,8 +23,9 @@ At load you get **≈3,900 trains** (live count in the top bar):
 
 Italy alone has **~860 scheduled trains** (Trenitalia + Italo + Trenord +
 Trenitalia TPER + private/concessionary operators: Ferrovie del Sud Est,
-EAV, GTT, SAD, Sistemi Territoriali, La Ferroviaria Italiana, Umbria
-Mobilità/FCU, ATAC Roma–Lido/Viterbo, Ferrovie della Calabria, ARST,
+EAV, SAD, Sistemi Territoriali, La Ferroviaria Italiana, Busitalia
+(FCU), Cotral Roma–Lido (Metromare)/Roma–Viterbo, Ferrovie della
+Calabria, ARST,
 Trentino Trasporti; private freight: Mercitalia, Rail Traction Company,
 Captrain, DB Cargo Italia, Oceanogate, InRail, Hupac — whole country,
 HS spine, Adriatic, Tyrrhenian, Brenner, Sicily, Sardinia, regional
@@ -39,10 +39,13 @@ South America ≈65. Turin–Milan was only ever an example.
 Each corridor is a real route (real stations/cities, operator, service,
 typical headway and speed). The app generates trains in **both directions**,
 staggered by headway with fast + stopping patterns, and interpolates them
-along the corridor over the real OpenRailwayMap lines. They move at 60×
-simulated time and are **always** tagged `SCHEDULED (EST.)` with a
-confidence %. Only trains from a real feed get the `LIVE` badge — we never
-fake LIVE.
+along the corridor's **real track geometry** (see below). They move in
+**real time (1×)** — position is a pure function of the real clock, so a
+Turin–Milan Frecciarossa takes its real ~40–50 minutes end to end, slowing
+near stops; a clearly-labelled preview speed control (10×/60×) exists in
+Filters and is **off by default**. LIVE GPS trains interpolate between
+real polls at real speed. Estimated trains are **always** tagged
+`SCHEDULED (EST.)` with a confidence %; only real-feed trains get `LIVE`.
 
 ### Why not literally *every* train on Earth, live?
 
@@ -96,13 +99,23 @@ key/agreement listed.
 ## Map & rendering
 
 - **3D globe** — CesiumJS + **Esri World Imagery** satellite (Black Classic =
-  CARTO `dark_matter`). No Cesium ion token → ellipsoid globe, no 3D
-  terrain/buildings yet.
-- **2D map** — MapLibre GL JS, same rasters, **clustered** train points
+  **Esri World Dark Gray**, free/no-key; CARTO was removed after it started
+  serving "API KEY REQUIRED" watermark tiles). No Cesium ion token →
+  ellipsoid globe, no 3D terrain/buildings yet.
+- **2D map** — MapLibre GL JS, same bases, **clustered** train points
   (clusters expand on click), consist lines for selected/nearby trains.
-- **Real rail lines** — **OpenRailwayMap** overlay (OSM data) in 2D + 3D,
-  toggleable; our 353 corridors highlighted by class on top
+- **Real rail lines, heavy rail only** — corridor geometry is **baked at
+  build time by routing on the OpenStreetMap `railway=rail` network**
+  (`geometry.js`, encoded polylines), so lines and trains follow the
+  actual alignment worldwide, not city-to-city shortcuts. In 2D an
+  OpenFreeMap vector layer filtered to `subclass=rail` shows the real
+  heavy-rail network — **no tram/subway/light-rail** (the old
+  OpenRailwayMap raster, which includes tram/metro, was removed).
+  Corridors highlighted by class on top of the real track
   (high-speed red / mainline yellow / freight purple).
+- **Train size** — markers are small dots at globe zoom; articulated
+  consists (real ~26 m car spacing, capped) appear only at
+  regional/close zoom, in both 2D and 3D.
 - **Performance** — thousands of trains are Cesium **point primitives**
   (one collection, updated 5×/s), corridors batched into 3 primitives,
   articulated consist boxes only for the selected + nearby trains when
@@ -118,16 +131,23 @@ key/agreement listed.
   bus/coach/metro/subway/tram/streetcar/light_rail/ferry/monorail/
   cable-car and non-rail GTFS route types; Entur vehicles are
   mode-filtered to `RAIL`. Self-test on load (console + Filters panel).
-- **Rolling-stock registry** — operator → livery/stock/consist profile
-  with procedural fallback.
+- **Rolling-stock registry** — stock resolved by **service**, not just
+  operator: high-speed stock only on high-speed services, regional
+  DMU/EMU on regional lines (DMU when non-electrified), freight locos +
+  wagons on freight. A startup `stockAudit()` validates every train and
+  logs PASS/violations. Operators audited to current (2026) operators,
+  e.g. Turin–Ceres is Trenitalia SFM (not GTT), Roma–Lido/Viterbo is
+  Cotral, FCU is Busitalia.
 
 ## Tile sources (all free, no key)
 
 | Layer | Source | Notes |
 |---|---|---|
 | Satellite | Esri World Imagery (`server.arcgisonline.com`) | Attribution shown on-map |
-| Black Classic | CARTO `dark_matter` (`basemaps.cartocdn.com`) | © OSM contributors © CARTO |
-| Rail lines | OpenRailwayMap `standard` (`tiles.openrailwaymap.org`) | OSM data, ODbL attribution |
+| Black Classic | Esri World Dark Gray Base + Reference (`server.arcgisonline.com`) | Free, no key/watermark (verified) |
+| Rail lines (2D) | OpenFreeMap vector tiles, `subclass=rail` only | © OSM contributors, ODbL |
+| Corridor geometry | Baked OSM `railway=rail` routing (`geometry.js`) | © OSM contributors, ODbL |
+| Glyphs (2D labels) | OpenFreeMap fonts (`tiles.openfreemap.org/fonts`) | Noto Sans |
 | 3D engine | CesiumJS 1.124 via jsDelivr CDN | Apache-2.0 |
 | 2D engine | MapLibre GL JS 4.7 via unpkg CDN | BSD-3 |
 
@@ -218,7 +238,7 @@ publish live freight positions; ours stays SCHEDULED (EST.).
 
 ### Licensing / attribution checklist
 
-- Tiles/data: Esri, CARTO, OpenStreetMap/OpenRailwayMap (ODbL) — attributed in-app.
+- Tiles/data: Esri, OpenStreetMap/OpenFreeMap (ODbL) — attributed in-app.
 - Live feeds: Amtraker (community Amtrak data), Digitraffic (Finnish
   Transport Infrastructure Agency, CC BY 4.0), Entur (Norwegian public
   transport data, NLOD) — attributed in-app and here.
@@ -234,9 +254,41 @@ python3 -m http.server 8000   # then http://localhost:8000
 # (double-clicking index.html also works in most browsers; internet required)
 ```
 
-GitHub Pages: publish this folder as-is (`.nojekyll` included) — when the
-owner says so.
+GitHub Pages: this folder is published as-is (`.nojekyll` included) at
+https://imnotluciano.github.io/gloriusrails/
 
 ## License
 
 All Rights Reserved © 2026 Luciano — see `LICENSE`.
+
+## Live-source analysis: Trayn / Treinposities / Travic (2026-12-26)
+
+- **🇫🇷 France is now LIVE in the browser** — Trayn's secret is official
+  open data, not a private API: SNCF GTFS-RT trip updates via
+  transport.data.gouv.fr (no key, CORS, Licence Ouverte). Integrated
+  directly (never Trayn's own API; their map is robots-disallowed):
+  TGV inOui/OUIGO/Intercités/TER/Lyria/ICE only, tram-train and
+  Transilien/RER excluded, position estimated from realtime stop times
+  (SNCF publishes no GPS) and labelled as such. 535 trains verified.
+- **🇳🇱 Netherlands** — Treinposities' source is NS InfoPlus via NDOV
+  Loket ZeroMQ (CC0) / NS API key. ZeroMQ needs an always-on server;
+  OVapi GTFS-RT route IDs can't be rail-filtered without the static
+  join. Documented in BACKEND.md; NS key remains the Worker path.
+- **Travic (geOps)** — static-GTFS city-transit visualization, no API,
+  little heavy rail; documented only.
+
+## 3D models (Europe pack v1)
+
+70 named European rolling-stock GLBs (`models/`, metadata in
+`metadata.json`): high-speed trainsets (ETR 1000/500/600/675, AGV, TGV
+Duplex/Premium, ICE 1–4, Eurostar e320, AVE S-102/S-103…), locomotives
+(Vectron, Taurus, TRAXX, Prima, E.464, EU07…), regional units (FLIRT,
+KISS, Desiro, Mireo, Talent, Coradia, Regiolis…), coaches and freight
+wagons. They are **stylized procedural prototypes** (named-class
+blockouts, not exact replicas — see metadata accuracy notes), already
+real-meter sized (~11–17 m per car/loco). In the 3D globe they render
+at **scale 1 (real size)** as articulated consists for the selected +
+nearby trains **only at close zoom** (camera < 30 km); farther out,
+small markers/box consists keep the world readable and fast. Stock →
+model matching goes through the rolling-stock registry; trains without
+a European model keep the box consist.
