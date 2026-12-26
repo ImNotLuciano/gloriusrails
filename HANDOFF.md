@@ -103,3 +103,26 @@ dot on the map. France scheduled trains hide when SNCF live ≥25
 - Verified headless desktop+mobile with real feed payloads:
   ~1,084-1,095 LIVE, stock audit PASS, 4,241 stations, timetable OK,
   3D model upright/aligned at close zoom, 2D top-down coaches.
+
+## 2026-12-26 late round: complete tracks / 3D buildings / exact geometry
+- OpenRailwayMap-vector (hiddewie, GPL-3.0): hosted MLT vector tiles at
+  openrailwaymap.app (standard_railway_line_low z<=7,
+  railway_line_high,railway_text_km z>=7; fields feature/state/service/
+  usage). USAGE.md allows third-party public apps with attribution, BUT
+  tile Referer is allowlisted: verified 403 for
+  imnotluciano.github.io/gloriusrails referer. Site therefore renders
+  complete heavy rail from OpenFreeMap vector (class=rail,
+  subclass=rail) by default and layers ORM tiles on top automatically
+  if/when the referer is allowlisted (open an issue in
+  hiddewie/OpenRailwayMap-vector to request it). Self-host path:
+  repo compose.yaml (PostGIS+osm2pgsql+Martin+PMTiles).
+  feature="rail"/state="present" filter excludes tram/subway/light_rail.
+- Cesium close view (<60 km): complete OSM railway=rail ways fetched
+  per view bbox from Overpass (throttled/cached).
+- 3D Buildings toggle: MapLibre pitched 60, OSM building fill-extrusion
+  (render_height), forest canopy extrusion, terrarium DEM terrain.
+  Google Photorealistic: key input in Filters (localStorage only),
+  Cesium3DTileset from tile.googleapis.com; needs his key+billing.
+- Corridor geometry re-baked BRouter rail, ~1.5 m simplification, 1e6.
+- Models: trackHeight() scene sampling cache; live GPS snapped to
+  nearest corridor track within 300 m.

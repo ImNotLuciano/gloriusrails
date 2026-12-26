@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>GloriusRails — Global Heavy Rail Tracker</title>
 <link href="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
-<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" rel="stylesheet">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   :root{--glass:rgba(10,12,16,.72);--glass2:rgba(16,20,28,.85);--line:rgba(255,255,255,.16);--txt:#f4f6f8;--mut:#9aa7b4}
@@ -151,6 +151,7 @@
   <div class="seg" id="modeSeg"><button data-mode="3d" class="on">3D Globe</button><button data-mode="2d">2D Map</button></div>
   <div class="seg" id="baseSeg"><button data-base="sat" class="on">Satellite</button><button data-base="black">Black Classic</button></div>
   <button class="btn" id="filterBtn">Filters</button>
+  <button class="btn" id="buildingsBtn" aria-pressed="false" title="Tilted 3D with buildings, forest canopy and terrain (free OSM/DEM); Google Photorealistic if you add a key in Filters">🏙 3D Buildings</button>
   <button class="btn" id="stationBtn" aria-pressed="false" title="Show/hide station icons worldwide">🚉 Stations</button>
 </header>
 
@@ -183,6 +184,10 @@
   <div class="flabel" style="margin-top:12px">Backend Worker URL (live data unlock)</div>
   <input id="workerUrl" placeholder="https://gloriusrails.…workers.dev" style="width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--glass2);color:var(--txt)">
   <button class="btn" id="workerSave" style="margin-top:6px;width:100%">Connect backend</button>
+  <div class="flabel" style="margin-top:12px">Google Photorealistic 3D Tiles key (optional)</div>
+  <input id="googleKey" placeholder="AIza… (your key, stored only in this browser)" style="width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--glass2);color:var(--txt)">
+  <button class="btn" id="googleSave" style="margin-top:6px;width:100%">Enable Google 3D (needs billing on your Google account)</button>
+  <div style="font-size:11px;opacity:.75;margin-top:4px">Without a key, 🏙 3D Buildings uses free OSM building extrusions + forest canopy + DEM terrain. Trees/buildings are OSM-derived, not photorealistic — never faked as Google.</div>
   <div id="feedstatus">Real feeds: connecting…</div>
   <div id="selftest">Rail-only filter self-test running…</div>
 </aside>
@@ -195,13 +200,13 @@
   <div><span class="dot" style="background:#bf5af2"></span>Freight corridor</div>
   <div><span class="badge live">LIVE</span> real feed &nbsp;<span class="badge sched">SCHEDULED (EST.)</span> interpolated</div>
 </div>
-<div id="hint" class="glass">Drag to rotate · scroll to zoom · click any train dot<br>Satellite/Dark © Esri · Rail © OpenStreetMap contributors (OpenFreeMap)</div>
+<div id="hint" class="glass">Drag to rotate · scroll to zoom · click any train dot<br>Satellite/Dark © Esri · Rail © OpenStreetMap contributors · OpenRailwayMap (openrailwaymap.app)</div>
 <div id="jumpbar"></div>
 <div id="tooltip" class="glass"></div>
 
 <script>window.CESIUM_BASE_URL="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/";</script>
 <script src="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Cesium.js"></script>
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <script src="geometry.js"></script>
 <script src="sncf-stops.js"></script>
 <script src="trains3d.js"></script>
@@ -945,7 +950,7 @@ function decodePolyline(str){
       const d=(result&1)?~(result>>1):(result>>1);
       if(isLon) lon+=d; else lat+=d;
     }
-    pts.push([lat/1e5,lon/1e5]);
+    pts.push([lat/1e6,lon/1e6]);
   }
   return pts;
 }
@@ -1002,8 +1007,41 @@ function easedDist(c,d){
   const seg=(sc[i]-sc[i-1])||1, u=(d-sc[i-1])/seg, k=0.35;
   return sc[i-1]+seg*(u-k*Math.sin(2*Math.PI*u)/(2*Math.PI));
 }
+/* Snap a live GPS/board position to the nearest baked corridor track
+   within 300 m (known corridor geometry); heading from track tangent. */
+let _snapGrid=null;
+function snapToTrack(lat,lon){
+  if(!_snapGrid){ _snapGrid=new Map();
+    for(const c of CORRIDORS) for(let i=1;i<c.points.length;i++){
+      const a=c.points[i-1],b=c.points[i];
+      const key=Math.floor(a[0]*20)+":"+Math.floor(a[1]*20);
+      if(!_snapGrid.has(key)) _snapGrid.set(key,[]);
+      _snapGrid.get(key).push([a,b]);
+    } }
+  let best=null,bd=0.3; // km
+  for(let gx=-1;gx<=1;gx++) for(let gy=-1;gy<=1;gy++){
+    const cell=_snapGrid.get((Math.floor(lat*20)+gx)+":"+(Math.floor(lon*20)+gy));
+    if(!cell) continue;
+    for(const [a,b] of cell){
+      const kx=111.32*Math.cos(lat*D2R),ky=110.54;
+      const ax=(a[1]-lon)*kx,ay=(a[0]-lat)*ky,bx=(b[1]-lon)*kx,by=(b[0]-lat)*ky;
+      const dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy||1e-9;
+      const u=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L2));
+      const px=ax+dx*u,py=ay+dy*u,d=Math.hypot(px,py);
+      if(d<bd){ bd=d; best={lat:lat+py/ky,lon:lon+px/kx,
+        bearing:Math.atan2((b[1]-a[1])*Math.cos(a[0]*D2R),b[0]-a[0])}; }
+    }
+  }
+  return best;
+}
 function headPos(t){
   if(t.corridorId){ const c=corridorById[t.corridorId]; return pointAt(c,easedDist(c,t.progress*c.lengthKm)); }
+  if(t._snapLat===undefined||Math.abs(t._snapLat-t.lat)>0.002||Math.abs(t._snapLon-t.lon)>0.002){
+    const sn=snapToTrack(t.lat,t.lon);
+    t._snapped=sn; t._snapLat=t.lat; t._snapLon=t.lon;
+  }
+  if(t._snapped) return {lat:t._snapped.lat,lon:t._snapped.lon,
+    bearing:((t.heading||0)*D2R)};
   return {lat:t.lat, lon:t.lon, bearing:(t.heading||0)*D2R};
 }
 function consistPoints(t,spacingKm,maxCars){
@@ -1012,7 +1050,7 @@ function consistPoints(t,spacingKm,maxCars){
     const c=corridorById[t.corridorId], headDist=easedDist(c,t.progress*c.lengthKm);
     for(let i=0;i<cars;i++) pts.push({...pointAt(c,headDist-t.dir*i*spacingKm),car:i});
   } else {
-    const h=headPos(t), back=(t.heading||0)*D2R+Math.PI;
+    const h=headPos(t), back=h.bearing+Math.PI;
     for(let i=0;i<cars;i++){
       const d=i*spacingKm;
       pts.push({lat:h.lat+Math.cos(back)*d/111.32,
@@ -1481,7 +1519,7 @@ function updateFeedStatus(){
 /* ---------- State / filters / counter ---------- */
 const IS_PHONE=matchMedia("(max-width:760px),(max-height:500px) and (pointer:coarse)").matches;
 const IS_TOUCH=matchMedia("(pointer:coarse)").matches;
-const state={mode:"3d",base:"sat",railLines:true,selected:null,follow:false,showStations:false,
+const state={mode:"3d",base:"sat",railLines:true,buildings3d:false,selected:null,follow:false,showStations:false,
   filters:{passenger:true,freight:true,liveOnly:false,operator:"",cls:"",country:"",region:""}};
 const $=id=>document.getElementById(id);
 function isVisible(t){
@@ -1774,9 +1812,74 @@ function applyBase3d(){
     darkRefLayer3d=viewer.imageryLayers.addImageryProvider(cesiumProvider(TILES.darkRef));
 }
 function applyRail3d(){
-  // 3D rail lines are our baked corridor geometry (real OSM alignment,
-  // heavy rail only). No ORM raster: it includes tram/metro.
   for(const prim of corridorPrimitives) prim.show=state.railLines;
+  if(orm3dPrimitive) orm3dPrimitive.show=state.railLines;
+  refreshOrm3d();
+}
+/* Complete heavy-rail tracks in Cesium close view: ORM vector tiles are
+   MLT (MapLibre-only), so at <60 km camera height we fetch the same OSM
+   railway=rail ways for the view bbox from Overpass (CORS *, no key),
+   throttled + bbox-cached. Tram/subway/light_rail never queried. */
+let orm3dPrimitive=null, orm3dKey="", orm3dBusy=false, orm3dAt=0;
+async function refreshOrm3d(){
+  if(!viewer||!state.railLines||state.mode!=="3d") return;
+  const h=cameraHeight(); if(h>60000) return;
+  const now=Date.now(); if(orm3dBusy||now-orm3dAt<4000) return;
+  const rect=viewer.camera.computeViewRectangle();
+  if(!rect) return;
+  const w=Cesium.Math.toDegrees(rect.west),e=Cesium.Math.toDegrees(rect.east),
+        so=Cesium.Math.toDegrees(rect.south),n=Cesium.Math.toDegrees(rect.north);
+  if(e-w>1.2||n-so>1.2) return;
+  const key=[w,so,e,n].map(v=>v.toFixed(2)).join(",");
+  if(key===orm3dKey) return;
+  orm3dBusy=true; orm3dAt=now;
+  try{
+    const q="[out:json][timeout:20];way[railway=rail]("+so+","+w+","+n+","+e+");out geom;";
+    const r=await fetch("https://overpass-api.de/api/interpreter",
+      {method:"POST",body:"data="+encodeURIComponent(q),
+       headers:{"Content-Type":"application/x-www-form-urlencoded"}});
+    if(!r.ok) throw new Error("Overpass HTTP "+r.status);
+    const d=await r.json();
+    const geoms=[];
+    for(const el of d.elements||[]){
+      if(!el.geometry||el.geometry.length<2) continue;
+      geoms.push(new Cesium.GeometryInstance({geometry:new Cesium.PolylineGeometry({
+        positions:el.geometry.map(g=>Cesium.Cartesian3.fromDegrees(g.lon,g.lat,25)),
+        width:1.6,arcType:Cesium.ArcType.GEODESIC,
+        vertexFormat:Cesium.PolylineMaterialAppearance.VERTEX_FORMAT})}));
+      if(geoms.length>4000) break;
+    }
+    if(orm3dPrimitive) viewer.scene.primitives.remove(orm3dPrimitive);
+    orm3dPrimitive=viewer.scene.primitives.add(new Cesium.Primitive({
+      geometryInstances:geoms,asynchronous:false,
+      appearance:new Cesium.PolylineMaterialAppearance({
+        material:Cesium.Material.fromType("Color",
+          {color:Cesium.Color.WHITE.withAlpha(.9)}),translucent:true})}));
+    orm3dPrimitive.show=state.railLines;
+    orm3dKey=key;
+    console.log("[GloriusRails] complete OSM rail ways in 3D view:",geoms.length);
+  }catch(err){ console.warn("[GloriusRails] Overpass rail fetch failed",err); }
+  orm3dBusy=false;
+}
+/* Track-level height: sample scene/terrain height (buildings/terrain
+   when enabled, ellipsoid otherwise) with a small cache; models sit ON
+   the track, never floating/sinking. Async refine, sync fallback 0. */
+const _heightCache=new Map(); let _heightSampling=false;
+function trackHeight(lat,lon){
+  const key=lat.toFixed(4)+":"+lon.toFixed(4);
+  const hit=_heightCache.get(key);
+  if(hit!==undefined) return hit;
+  _heightCache.set(key,0);
+  if(viewer&&!_heightSampling&&viewer.scene.sampleHeightSupported){
+    _heightSampling=true;
+    const carto=Cesium.Cartographic.fromDegrees(lon,lat);
+    viewer.scene.sampleHeightMostDetailed([carto]).then(res=>{
+      if(res[0]&&isFinite(res[0].height)) _heightCache.set(key,res[0].height);
+      _heightSampling=false;
+    }).catch(()=>{_heightSampling=false;});
+  }
+  if(_heightCache.size>4000) _heightCache.clear();
+  return 0;
 }
 function cameraHeight(){ return viewer?viewer.camera.positionCartographic.height:20500000; }
 function nearbyTrains(maxN){
@@ -1797,6 +1900,7 @@ function nearbyTrains(maxN){
 }
 function updateTrains3d(){
   if(!viewer) return;
+  refreshOrm3d();
   const h=cameraHeight();
   for(const t of TRAINS){
     const p=pointByTrain.get(t.id); if(!p) continue;
@@ -1835,7 +1939,7 @@ function updateTrains3d(){
         const uri=GR_FLEET.uri(modelFile,f[5]==="L"?(i===0?"end":"mid"):(i===0||last)?"end":(i===1||i===pts.length-2)?"panto":"mid");
         if(e._modelUri!==uri){ e.model.uri=new Cesium.ConstantProperty(uri); e._modelUri=uri; }
         e.show=true; e._trainId=t.id;
-        e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,0);
+        e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,trackHeight(p.lat,p.lon));
         const heading=t.corridorId?(t.dir>0?p.bearing:p.bearing+Math.PI):p.bearing;
         // Cesium points glTF +Z east at heading 0; the last cab car faces backwards
         e.orientation=Cesium.Transforms.headingPitchRollQuaternion(e.position.getValue(Cesium.JulianDate.now()),
@@ -1858,7 +1962,7 @@ function updateTrains3d(){
         any=true;
         if(e._modelUri!==uri){ e.model.uri=new Cesium.ConstantProperty(uri); e._modelUri=uri; }
         e.show=true; e._trainId=t.id;
-        e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,0);
+        e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,trackHeight(p.lat,p.lon));
         const heading=t.corridorId?(t.dir>0?p.bearing:p.bearing+Math.PI):p.bearing;
         e.orientation=modelOrientation(e.position.getValue(Cesium.JulianDate.now()),heading);
       });
@@ -1872,7 +1976,7 @@ function updateTrains3d(){
       if(i>=pts.length){ e.show=false; return; }
       const p=pts[i], wagon=t.profile.carType==="wagon"&&i>0;
       e.show=true; e._trainId=t.id;
-      e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,carHM/2+10);
+      e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,trackHeight(p.lat,p.lon)+carHM/2);
       const heading=t.corridorId?(t.dir>0?p.bearing:p.bearing+Math.PI):p.bearing;
       e.orientation=Cesium.Transforms.headingPitchRollQuaternion(
         e.position.getValue(Cesium.JulianDate.now()),new Cesium.HeadingPitchRoll(heading,0,0));
@@ -1964,6 +2068,18 @@ function initMapLibre(){
         darkRef:{type:"raster",tiles:[TILES.darkRef.url],tileSize:256,maxzoom:16,attribution:TILES.darkRef.credit},
         openfreemap:{type:"vector",url:"https://tiles.openfreemap.org/planet",
           attribution:"© OpenStreetMap contributors · OpenFreeMap"},
+        // Complete heavy-rail network: OpenRailwayMap vector tiles
+        // (hiddewie/OpenRailwayMap-vector, GPL-3.0 code; tiles free for
+        // public third-party apps with attribution per USAGE.md).
+        // feature="rail" + state="present" excludes tram/subway/
+        // light_rail/miniature/disused — strict heavy rail only.
+        ormLow:{type:"vector",url:"https://openrailwaymap.app/standard_railway_line_low",
+          attribution:"© OpenRailwayMap · © OpenStreetMap contributors"},
+        ormHigh:{type:"vector",url:"https://openrailwaymap.app/railway_line_high,railway_text_km",
+          attribution:"© OpenRailwayMap · © OpenStreetMap contributors"},
+        dem:{type:"raster-dem",tiles:["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+          encoding:"terrarium",tileSize:256,maxzoom:15,
+          attribution:"Terrain: Mapzen/AWS Open Data (SRTM/GMTED)"},
         corridors:{type:"geojson",data:corridorGeoJSON()},
         consistLines:{type:"geojson",data:{type:"FeatureCollection",features:[]}},
         carPoints:{type:"geojson",data:{type:"FeatureCollection",features:[]}},
@@ -1976,7 +2092,42 @@ function initMapLibre(){
         {id:"sat-layer",type:"raster",source:"sat"},
         {id:"dark-layer",type:"raster",source:"dark",layout:{visibility:"none"}},
         {id:"dark-ref-layer",type:"raster",source:"darkRef",layout:{visibility:"none"}},
-        // Heavy rail ONLY: subclass=rail excludes tram/subway/light_rail
+        // Forest canopy (OSM landcover=wood) + 3D buildings: hidden
+        // until 🏙 3D Buildings is on; zoom-gated for performance.
+        {id:"forest-3d",type:"fill-extrusion",source:"openfreemap","source-layer":"landcover",
+          minzoom:12,filter:["==",["get","class"],"wood"],
+          layout:{visibility:"none"},
+          paint:{"fill-extrusion-color":"#2e6b34","fill-extrusion-height":9,
+            "fill-extrusion-opacity":0.55}},
+        {id:"buildings-3d",type:"fill-extrusion",source:"openfreemap","source-layer":"building",
+          minzoom:13,layout:{visibility:"none"},
+          paint:{"fill-extrusion-color":["coalesce",["get","colour"],"#b8b0a4"],
+            "fill-extrusion-height":["coalesce",["get","render_height"],10],
+            "fill-extrusion-base":["coalesce",["get","render_min_height"],0],
+            "fill-extrusion-opacity":0.92}},
+        // EVERY heavy-rail track worldwide (ORM vector, exact OSM way
+        // geometry): sidings, branches, yards' running lines included.
+        // feature=rail excludes tram/subway/light_rail/miniature.
+        {id:"rail-orm-low-casing",type:"line",source:"ormLow","source-layer":"standard_railway_line_low",
+          maxzoom:8,filter:["all",["==",["get","feature"],"rail"],["==",["get","state"],"present"]],
+          layout:{"line-cap":"round","line-join":"round"},
+          paint:{"line-color":"rgba(0,0,0,.7)","line-width":["interpolate",["linear"],["zoom"],3,0.8,7,1.8]}},
+        {id:"rail-orm-low",type:"line",source:"ormLow","source-layer":"standard_railway_line_low",
+          maxzoom:8,filter:["all",["==",["get","feature"],"rail"],["==",["get","state"],"present"]],
+          layout:{"line-cap":"round","line-join":"round"},
+          paint:{"line-color":"#ffffff","line-width":["interpolate",["linear"],["zoom"],3,0.4,7,1.0],"line-opacity":.85}},
+        {id:"rail-orm-casing",type:"line",source:"ormHigh","source-layer":"railway_line_high",
+          minzoom:8,filter:["all",["==",["get","feature"],"rail"],["==",["get","state"],"present"]],
+          layout:{"line-cap":"round","line-join":"round"},
+          paint:{"line-color":"rgba(0,0,0,.8)","line-width":["interpolate",["linear"],["zoom"],8,1.6,12,2.6,15,4.2,17,6]}},
+        {id:"rail-orm",type:"line",source:"ormHigh","source-layer":"railway_line_high",
+          minzoom:8,filter:["all",["==",["get","feature"],"rail"],["==",["get","state"],"present"]],
+          layout:{"line-cap":"round","line-join":"round"},
+          paint:{"line-color":["case",["==",["get","service"],"siding"],"#cfd8dc",
+              ["==",["get","service"],"yard"],"#b0bec5",
+              ["==",["get","usage"],"industrial"],"#a1887f","#ffffff"],
+            "line-width":["interpolate",["linear"],["zoom"],8,0.8,12,1.5,15,2.6,17,4],"line-opacity":.95}},
+        // OpenFreeMap fallback if ORM tiles fail (same heavy-rail filter)
         {id:"rail-real-casing",type:"line",source:"openfreemap","source-layer":"transportation",
           filter:["all",["==",["get","class"],"rail"],["==",["get","subclass"],"rail"]],
           layout:{"line-cap":"round","line-join":"round"},
@@ -1984,7 +2135,7 @@ function initMapLibre(){
         {id:"rail-real",type:"line",source:"openfreemap","source-layer":"transportation",
           filter:["all",["==",["get","class"],"rail"],["==",["get","subclass"],"rail"]],
           layout:{"line-cap":"round","line-join":"round"},
-          paint:{"line-color":"#f2f2f2","line-width":["interpolate",["linear"],["zoom"],5,0.7,10,1.3,14,2.0],"line-opacity":.9}},
+          paint:{"line-color":"#ffffff","line-width":["interpolate",["linear"],["zoom"],5,0.7,10,1.3,14,2.0],"line-opacity":.9}},
         {id:"corridor-casing",type:"line",source:"corridors",paint:{"line-color":"#000","line-width":2.6,"line-opacity":.5}},
         {id:"corridor-line",type:"line",source:"corridors",paint:{"line-color":["get","color"],"line-width":["interpolate",["linear"],["zoom"],5,1.4,10,2.2,14,3],"line-opacity":.85}},
         {id:"corridor-elec",type:"line",source:"corridors",filter:["==",["get","electrified"],1],
@@ -2025,6 +2176,10 @@ function initMapLibre(){
       ]}});
   map.addControl(new maplibregl.NavigationControl({showCompass:true}),"bottom-right");
   map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
+  map.on("error",e=>{ if(e&&e.sourceId&&(e.sourceId==="ormHigh"||e.sourceId==="ormLow")){
+    for(const id of ["rail-real","rail-real-casing"])
+      if(map.getLayer(id)) map.setLayoutProperty(id,"visibility",state.railLines?"visible":"none");
+  }});
   map.on("load",()=>{ mapReady=true; registerMapIcons(); applyBase2d(); applyRail2d(); applyStations2d(); updateTrains2d(true); });
   map.on("styledata",()=>{ registerMapIcons(); applyStations2d(); });
   map.on("click","clusters",e=>{
@@ -2074,7 +2229,7 @@ function applyBase2d(){
 }
 function applyRail2d(){
   if(!map||!mapReady) return;
-  for(const id of ["rail-real","rail-real-casing","corridor-casing","corridor-line","corridor-elec"])
+  for(const id of ["rail-orm","rail-orm-casing","rail-orm-low","rail-orm-low-casing","rail-real","rail-real-casing","corridor-casing","corridor-line","corridor-elec"])
     map.setLayoutProperty(id,"visibility",state.railLines?"visible":"none");
 }
 let last2dUpdate=0;
@@ -2262,12 +2417,47 @@ $("stationBtn").onclick=()=>{
   $("stationBtn").textContent=state.showStations?"🚉 Stations ON ("+STATIONS.length.toLocaleString()+")":"🚉 Stations";
   applyStations3d(); applyStations2d();
 };
+function applyBuildings3d(){
+  const on=state.buildings3d;
+  $("buildingsBtn").classList.toggle("on",on);
+  $("buildingsBtn").setAttribute("aria-pressed",String(on));
+  if(on&&state.mode!=="2d") document.querySelector('#modeSeg [data-mode="2d"]').click();
+  if(map&&mapReady){
+    for(const id of ["buildings-3d","forest-3d"])
+      if(map.getLayer(id)) map.setLayoutProperty(id,"visibility",on?"visible":"none");
+    try{ if(on) map.setTerrain({source:"dem",exaggeration:1}); else map.setTerrain(null); }catch(e){}
+    map.easeTo({pitch:on?60:0,bearing:on?map.getBearing():0,duration:900});
+    if(on&&map.getZoom()<13) map.easeTo({zoom:14.5,duration:900});
+  }
+}
+$("buildingsBtn").onclick=()=>{ state.buildings3d=!state.buildings3d;
+  if(state.mode!=="2d"&&state.buildings3d){ initMapLibre(); }
+  setTimeout(applyBuildings3d,state.mode!=="2d"?350:0); };
+let googleTileset=null;
+$("googleSave").onclick=async()=>{
+  const key=$("googleKey").value.trim();
+  if(!key){ alert("Paste your Google Maps API key first (Maps Tiles API enabled, billing on)."); return; }
+  try{ localStorage.setItem("gr_google_key",key); }catch(e){}
+  if(state.mode!=="3d") document.querySelector('#modeSeg [data-mode="3d"]').click();
+  initCesium();
+  try{
+    if(googleTileset) viewer.scene.primitives.remove(googleTileset);
+    googleTileset=await Cesium.Cesium3DTileset.fromUrl(
+      "https://tile.googleapis.com/v1/3dtiles/root.json?key="+encodeURIComponent(key),
+      {showCreditsOnScreen:true});
+    viewer.scene.primitives.add(googleTileset);
+    viewer.scene.globe.show=false;
+    _heightCache.clear();
+    alert("Google Photorealistic 3D on. Zoom into a city — buildings/trees are Google's.");
+  }catch(e){ alert("Google 3D failed: "+(e.message||e)+" — check key, Maps Tiles API and billing."); }
+};
+try{ const gk=localStorage.getItem("gr_google_key"); if(gk) $("googleKey").value=gk; }catch(e){}
 $("filterBtn").onclick=()=>{ const f=$("filters"); f.classList.toggle("hidden");
   if(IS_PHONE&&!f.classList.contains("hidden")) $("inspector").classList.add("hidden"); };
 if(IS_PHONE){
   // topbar has backdrop-filter, which would trap position:fixed children:
   // move the thumb dock to <body> so it really pins to the screen bottom.
-  for(const id of ["modeSeg","baseSeg","filterBtn","stationBtn"]) document.body.appendChild($(id));
+  for(const id of ["modeSeg","baseSeg","filterBtn","stationBtn","buildingsBtn"]) document.body.appendChild($(id));
   $("filters").classList.add("hidden"); // phones start with the globe, not a sheet
   document.querySelector('#modeSeg [data-mode="3d"]').textContent="3D";
   document.querySelector('#modeSeg [data-mode="2d"]').textContent="2D";
