@@ -59,6 +59,15 @@
   .stops .next{font-weight:800}
   #followBtn{width:100%;margin-top:14px;padding:11px;border-radius:11px;border:0;background:#f4f6f8;color:#000;font-weight:800;font-size:14px;cursor:pointer}
   #followBtn.on{background:#ff3b30;color:#fff}
+  #stationBtn.on{background:#34c759;color:#03150a;border-color:#34c759}
+  #ttBtn{width:100%;margin-top:10px;padding:11px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--txt);font-weight:800;font-size:14px;cursor:pointer}
+  .ttable{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+  .ttable th{color:var(--mut);text-align:left;font-weight:600;padding:4px 4px;border-bottom:1px solid var(--line)}
+  .ttable td{padding:5px 4px;border-bottom:1px solid rgba(255,255,255,.07);vertical-align:top}
+  .ttable tr.done td{color:var(--mut)}
+  .ttable tr.next td{font-weight:800;background:rgba(52,199,89,.10)}
+  .ttable .dly{color:#ff9f0a;font-weight:700}
+  .ttnote{font-size:11px;color:var(--mut);margin-top:6px;line-height:1.5}
   #legend{position:fixed;left:14px;bottom:34px;padding:12px 16px;z-index:9;font-size:12px;line-height:2}
   .dot{display:inline-block;width:22px;height:4px;border-radius:2px;vertical-align:middle;margin-right:8px}
   #hint{position:fixed;right:14px;bottom:34px;padding:10px 14px;z-index:9;font-size:12px;color:var(--mut);max-width:360px;text-align:right}
@@ -79,14 +88,15 @@
     #counter{font-size:11px;padding:5px 9px;margin-left:auto;max-width:58vw;overflow:hidden;text-overflow:ellipsis}
     #search{order:3;flex:1 1 100%;min-width:0;min-height:44px;font-size:16px;padding:10px 12px;border-radius:12px}
     /* thumb dock: mode / base / filters pinned bottom */
-    #modeSeg,#baseSeg,#filterBtn{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));z-index:11;
+    #modeSeg,#baseSeg,#filterBtn,#stationBtn{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));z-index:11;
       background:var(--glass2);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);
       border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55)}
     #modeSeg{left:calc(8px + env(safe-area-inset-left))}
     #baseSeg{left:50%;transform:translateX(-50%)}
     #filterBtn{right:calc(8px + env(safe-area-inset-right));min-height:48px;padding:10px 14px;font-size:14px}
+    #stationBtn{right:calc(8px + env(safe-area-inset-right));bottom:calc(66px + env(safe-area-inset-bottom));min-height:48px;padding:10px 14px;font-size:14px}
     .seg button{min-height:48px;padding:10px 12px;font-size:14px}
-    #jumpbar{bottom:calc(68px + env(safe-area-inset-bottom));left:8px;right:8px;transform:none;max-width:none;
+    #jumpbar{bottom:calc(124px + env(safe-area-inset-bottom));left:8px;right:8px;transform:none;max-width:none;
       justify-content:flex-start;padding:4px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
     #jumpbar::-webkit-scrollbar{display:none}
     .tchip{min-height:44px;padding:10px 14px;font-size:13px;flex:0 0 auto}
@@ -141,6 +151,7 @@
   <div class="seg" id="modeSeg"><button data-mode="3d" class="on">3D Globe</button><button data-mode="2d">2D Map</button></div>
   <div class="seg" id="baseSeg"><button data-base="sat" class="on">Satellite</button><button data-base="black">Black Classic</button></div>
   <button class="btn" id="filterBtn">Filters</button>
+  <button class="btn" id="stationBtn" aria-pressed="false" title="Show/hide station icons worldwide">🚉 Stations</button>
 </header>
 
 <aside id="filters" class="glass">
@@ -193,6 +204,7 @@
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="geometry.js"></script>
 <script src="sncf-stops.js"></script>
+<script src="trains3d.js"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -429,6 +441,11 @@ const DMU_STOCK={"Trenitalia":"Minuetto / ATR DMU (diesel)","Trenord":"ATR 125 D
   "Renfe":"Media Distancia DMU (S-599)","VR":"Dm12 DMU","MÁV":"Desiro DMU","Amtrak":"Amtrak coaches (diesel loco)",
   "Indian Railways":"DEMU / loco + coaches","China State Railway":"loco + coaches (diesel section)"};
 function resolveStock(t){
+  const p=genericStock(t), id=GR_FLEET.fleetFor(t);
+  if(id){ const f=GR_FLEET.F[id]; Object.assign(p,{fleet:id,stock:f[0],cars:f[1],body:f[6],accent:f[7],carType:"coach"}); }
+  return p;
+}
+function genericStock(t){
   const s=OPERATOR_STYLE[t.operator];
   const body=s?s[0]:hashColor(t.operator), accent=s?s[1]:"#ffffff";
   const svc=(t.service||"");
@@ -950,6 +967,23 @@ for(const c of CORRIDORS){
   for(let i=1;i<c.stopCum.length;i++) if(c.stopCum[i]<c.stopCum[i-1]) c.stopCum[i]=c.stopCum[i-1];
 }
 const corridorById=Object.fromEntries(CORRIDORS.map(c=>[c.id,c]));
+/* ---------- Station dataset (worldwide) ----------
+   Every corridor stop worldwide (384 corridors, all continents) plus
+   the 3,408 official SNCF GTFS stations. Deduplicated by name+coords.
+   Icons are zoom-decluttered: clustered in 2D, distance-gated in 3D. */
+const STATIONS=[]; const stationByKey=new Map();
+function addStation(name,lat,lon,country){
+  if(!name||!isFinite(lat)||!isFinite(lon)) return;
+  const key=name.toLowerCase()+"|"+lat.toFixed(3)+"|"+lon.toFixed(3);
+  if(stationByKey.has(key)) return;
+  const st={name,lat,lon,country:country||""};
+  stationByKey.set(key,st); STATIONS.push(st);
+}
+for(const c of CORRIDORS) c.stopPoints.forEach((pt,i)=>addStation(c.stops[i],pt[0],pt[1],c.country));
+if(typeof window!=="undefined"&&window.GR_SNCF_STOPS)
+  for(const v of Object.values(window.GR_SNCF_STOPS)) addStation(v[0],v[1],v[2],"FR");
+const stationByName=new Map();
+for(const st of STATIONS) if(!stationByName.has(st.name.toLowerCase())) stationByName.set(st.name.toLowerCase(),st);
 const CLASS_COLOR={highspeed:"#ff3b30",mainline:"#ffd60a",freight:"#bf5af2"};
 function pointAt(c,d){
   d=Math.max(0,Math.min(c.lengthKm,d));
@@ -1037,6 +1071,14 @@ async function fetchJSON(url,opts,timeoutMs=14000){
 }
 const CARDINAL={N:0,NE:45,E:90,SE:135,S:180,SW:225,W:270,NW:315};
 function liveTrain(o){ o.live=true; o.corridorId=null; o.dir=1; o.region=REGION_OF(o.country); o.profile=resolveStock(o); return o; }
+function amtrakDelay(t){
+  const now=Date.now()/1000; let d=0;
+  for(const x of (t.stations||[])){
+    if(x.arr&&x.schArr){ const dd=(Date.parse(x.arr)-Date.parse(x.schArr))/60000;
+      if(Date.parse(x.arr)/1000<=now+3600) d=dd; }
+  }
+  return Math.max(0,Math.round(d));
+}
 async function fetchAmtraker(){
   const data=await fetchJSON("https://api-v3.amtraker.com/v3/trains");
   const out=[];
@@ -1045,9 +1087,14 @@ async function fetchAmtraker(){
     out.push(liveTrain({id:"LIVE-AMTK-"+t.trainID, feedKey:"amtraker", name:t.routeName+" "+t.trainNum,
       country:"US", operator:t.provider==="Amtrak"?"Amtrak":t.provider, service:t.routeName, type:"passenger",
       mode:"intercity", cls:t.routeName==="Acela"?"highspeed":"mainline", lat:t.lat, lon:t.lon,
-      heading:CARDINAL[t.heading]??0, speed:Math.round((t.velocity||0)*1.60934), delay:0, confidence:92,
+      heading:CARDINAL[t.heading]??0, speed:Math.round((t.velocity||0)*1.60934),
+      delay:amtrakDelay(t), confidence:92,
       origin:t.origName||"—", destination:t.destName||"—",
-      stops:(t.stations||[]).map(s=>s.name), source:"LIVE · Amtraker v3 (Amtrak GPS)"}));
+      stops:(t.stations||[]).filter(x=>!x.bus).map(x=>x.name),
+      stopTimes:(t.stations||[]).filter(x=>!x.bus).map(x=>({name:x.name,code:x.code||"",
+        arr:x.arr?Date.parse(x.arr)/1000:0,dep:x.dep?Date.parse(x.dep)/1000:0,
+        schArr:x.schArr?Date.parse(x.schArr)/1000:0,status:x.status||""})),
+      source:"LIVE · Amtraker v3 (Amtrak GPS)"}));
   }
   return out;
 }
@@ -1062,7 +1109,8 @@ async function fetchDigitraffic(){
 }
 async function fetchEntur(){
   const ops={VYG:"Vy",SJN:"SJ Norge",FLT:"Flytoget"}, out=[];
-  for(const [cs,op] of Object.entries(ops)){
+  // parallel: one failing operator must not drop the other two
+  await Promise.allSettled(Object.entries(ops).map(async ([cs,op])=>{
     const data=await fetchJSON("https://api.entur.io/realtime/v2/vehicles/graphql",{
       method:"POST", headers:{"Content-Type":"application/json","ET-Client-Name":"gloriusrails"},
       body:JSON.stringify({query:'{vehicles(codespaceId:"'+cs+'"){vehicleId mode speed bearing delay location{latitude longitude} line{lineName publicCode} destinationName}}'})});
@@ -1077,7 +1125,7 @@ async function fetchEntur(){
         origin:"Norway", destination:v.destinationName||"—", stops:[],
         source:"LIVE · Entur Norway vehicle positions"}));
     }
-  }
+  }));
   return out;
 }
 
@@ -1158,8 +1206,121 @@ async function fetchSNCF(){
       speed:Math.min(speed,320), delay:Math.max(0,Math.round(delay/60)), confidence:80,
       origin:pts[0].name, destination:pts[pts.length-1].name,
       stops:pts.map(p=>p.name),
+      stopTimes:pts.map(p=>({name:p.name,lat:p.lat,lon:p.lon,arr:p.arr,dep:p.dep,
+        delay:Math.round((p.delay||0)/60)})),
       source:"LIVE (est. position) · SNCF GTFS-RT via transport.data.gouv.fr"}));
   }
+  return out;
+}
+
+
+/* ---------- More DIRECT live feeds (CORS *, no key, no Worker) ----------
+   Verified 2026-12-26 from the browser origin: MTA GTFS-RT, iRail and
+   transport.opendata.ch send Access-Control-Allow-Origin, so they no
+   longer need the Worker. SEPTA/MBTA/Renfe/VIA/Irish do NOT send CORS
+   headers (checked) and stay Worker-only — see HANDOFF.md. */
+function gtfsRtVehicles(buf){
+  // GTFS-RT FeedMessage: entity(2) -> vehicle(4): trip(1){route_id(5)},
+  // position(2){latitude(1) float, longitude(2) float, bearing(3) float,
+  // speed(5) float m/s}, vehicle descriptor(8){id(1),label(2)}.
+  const f32=b=>new DataView(b.buffer,b.byteOffset,4).getFloat32(0,true);
+  const out=[];
+  for(const ent of pbGet(buf,2)){
+    const veh=pbGet(ent,4)[0]; if(!veh) continue;
+    const pos=pbGet(veh,2)[0]; if(!pos) continue;
+    const latB=pbGet(pos,1)[0], lonB=pbGet(pos,2)[0];
+    if(!latB||!lonB) continue;
+    const trip=pbGet(veh,1)[0], desc=pbGet(veh,8)[0];
+    const brg=pbGet(pos,3)[0], spd=pbGet(pos,5)[0];
+    out.push({id:desc?pbStr(pbGet(desc,1)[0]||new Uint8Array()):"",
+      label:desc?pbStr(pbGet(desc,2)[0]||new Uint8Array()):"",
+      routeId:trip?pbStr(pbGet(trip,5)[0]||new Uint8Array()):"",
+      lat:f32(latB), lon:f32(lonB),
+      bearing:brg?f32(brg):0, speed:spd?Math.round(f32(spd)*3.6):0});
+  }
+  return out;
+}
+async function fetchProto(url,timeoutMs=20000){
+  const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),timeoutMs);
+  try{ const r=await fetch(url,{signal:ctl.signal});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  } finally{ clearTimeout(to); }
+}
+async function fetchMTA(){
+  const feeds=[["LIRR","Long Island Rail Road","lirr%2Fgtfs-lirr"],
+               ["MNR","Metro-North Railroad","mnr%2Fgtfs-mnr"]];
+  const settled=await Promise.allSettled(feeds.map(async ([code,op,feed])=>{
+    const vs=gtfsRtVehicles(await fetchProto(
+      "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/"+feed));
+    return vs.filter(v=>isFinite(v.lat)&&isFinite(v.lon)&&(v.lat||v.lon)).map(v=>liveTrain({
+      id:"LIVE-US-"+code+"-"+(v.id||v.label), feedKey:"mta",
+      name:op.split(" ")[0]+" "+(v.label||v.id), country:"US", operator:op,
+      service:v.routeId||op, type:"passenger", mode:"commuter_rail", cls:"mainline",
+      lat:v.lat, lon:v.lon, heading:v.bearing||0, speed:v.speed||0, delay:0, confidence:93,
+      origin:"New York area", destination:"—", stops:[],
+      source:"LIVE · MTA GTFS-RT vehicle positions (GPS)"}));
+  }));
+  const out=settled.flatMap(r=>r.status==="fulfilled"?r.value:[]);
+  if(!out.length) throw new Error(settled.map(r=>r.reason&&r.reason.message).filter(Boolean).join("; ")||"no vehicles");
+  return out;
+}
+const BE_BOARD_STATIONS=[["BE.NMBS.008812005","Bruxelles-Central",50.845,4.357],
+  ["BE.NMBS.008814001","Antwerpen-Centraal",51.217,4.421],
+  ["BE.NMBS.008892007","Gent-Sint-Pieters",51.036,3.711],
+  ["BE.NMBS.008841004","Liège-Guillemins",50.625,5.567],
+  ["BE.NMBS.008891405","Blankenberge",51.312,3.134],
+  ["BE.NMBS.008895414","Brugge",51.197,3.217],
+  ["BE.NMBS.008883101","Leuven",50.881,4.716],
+  ["BE.NMBS.008821006","Charleroi-Central",50.404,4.439]];
+async function fetchIRail(){
+  const out=[],seen=new Set(),now=Date.now();
+  const settled=await Promise.allSettled(BE_BOARD_STATIONS.map(async ([id,name,lat,lon])=>{
+    const data=await fetchJSON("https://api.irail.be/liveboard/?station="+id+
+      "&format=json&lang=en&arrdep=departure");
+    for(const d of (data.departures&&data.departures.departure)||[]){
+      if(d.canceled==="1"||d.left==="1") continue;
+      const t=parseInt(d.time)*1000;
+      if(t<now-30*60000||t>now+45*60000) continue;
+      const key=d.vehicle+"|"+d.time; if(seen.has(key)) continue; seen.add(key);
+      out.push(liveTrain({id:"LIVE-BE-"+String(d.vehicle).replace(/[^A-Za-z0-9]/g,"")+"-"+d.time,
+        feedKey:"irail", name:(d.vehicleinfo&&d.vehicleinfo.shortname)||d.vehicle,
+        country:"BE", operator:"SNCB/NMBS", service:(d.vehicleinfo&&d.vehicleinfo.type)||"Rail",
+        type:"passenger", mode:"intercity", cls:"mainline", lat, lon, heading:0, speed:0,
+        delay:Math.round(parseInt(d.delay||0)/60), confidence:72,
+        origin:name, destination:d.station||"—", stops:[name,d.station].filter(Boolean),
+        stopTimes:[{name,lat,lon,arr:0,dep:t/1000,delay:Math.round(parseInt(d.delay||0)/60)}],
+        source:"LIVE · iRail liveboard at "+name+" (board, no GPS published)"}));
+    }
+  }));
+  if(!out.length) throw new Error(settled.map(r=>r.reason&&r.reason.message).filter(Boolean)[0]||"no departures");
+  return out;
+}
+const CH_BOARD_STATIONS=[["Zürich HB",47.378,8.540],["Bern",46.949,7.439],
+  ["Basel SBB",47.547,7.589],["Genève",46.210,6.142],["Luzern",47.050,8.310],
+  ["Lausanne",46.517,6.629],["Winterthur",47.500,8.724],["St. Gallen",47.423,9.370]];
+async function fetchSwiss(){
+  const out=[],seen=new Set(),now=Date.now();
+  const settled=await Promise.allSettled(CH_BOARD_STATIONS.map(async ([name,lat,lon])=>{
+    const data=await fetchJSON("https://transport.opendata.ch/v1/stationboard?station="+
+      encodeURIComponent(name)+"&limit=40");
+    for(const e of data.stationboard||[]){
+      const dep=e.stop&&e.stop.departure?Date.parse(e.stop.departure):0;
+      if(!dep||dep<now-30*60000||dep>now+45*60000) continue;
+      const key=(e.category||"")+(e.number||"")+"|"+dep;
+      if(seen.has(key)) continue; seen.add(key);
+      out.push(liveTrain({id:"LIVE-CH-"+key.replace(/[^A-Za-z0-9]/g,""),
+        feedKey:"swiss", name:((e.category||"")+" "+(e.number||"")).trim()||"SBB train",
+        country:"CH", operator:e.operator||"SBB", service:e.category||"Rail",
+        type:"passenger", mode:"intercity", cls:/IC|EC|IR/.test(e.category||"")?"mainline":"mainline",
+        lat, lon, heading:0, speed:0,
+        delay:(e.stop&&e.stop.delay)||0, confidence:72,
+        origin:name, destination:e.to||"—", stops:[name,e.to].filter(Boolean),
+        stopTimes:[{name,lat,lon,arr:0,dep:dep/1000,delay:(e.stop&&e.stop.delay)||0}],
+        source:"LIVE · transport.opendata.ch board at "+name+" (board, no GPS published)"}));
+    }
+  }));
+  if(!out.length) throw new Error(settled.map(r=>r.reason&&r.reason.message).filter(Boolean)[0]||"no departures");
   return out;
 }
 
@@ -1240,33 +1401,62 @@ async function refreshWorkerOthers(){
   updateFeedStatus(); updateCounter(); rebuildFilterOptions();
 }
 const LIVE_FEEDS=[
-  ["amtraker","🇺🇸 Amtrak (Amtraker)",fetchAmtraker],
+  ["amtraker","🇺🇸 Amtrak (Amtraker GPS)",fetchAmtraker],
+  ["mta","🇺🇸 MTA LIRR/Metro-North (GPS)",fetchMTA],
   ["digitraffic","🇫🇮 Finland VR (Digitraffic GPS)",fetchDigitraffic],
   ["entur","🇳🇴 Norway Vy/SJ/Flytoget (Entur)",fetchEntur],
-  ["sncf","🇫🇷 France SNCF TGV/TER (GTFS-RT)",fetchSNCF]
+  ["sncf","🇫🇷 France SNCF TGV/TER (GTFS-RT)",fetchSNCF],
+  ["irail","🇧🇪 Belgium SNCB (iRail boards)",fetchIRail],
+  ["swiss","🇨🇭 Switzerland SBB (boards)",fetchSwiss]
 ];
-async function refreshLiveFeeds(){
-  for(const [key,label,fn] of LIVE_FEEDS){
+let liveRefreshBusy=false;
+async function refreshOneFeed(key,label,fn){
+  // One retry: a single transient failure must not blank a whole country.
+  let lastErr=null;
+  for(let attempt=0;attempt<2;attempt++){
     try{
-      const fresh=ingestFeed(await fn());
+      const raw=await fn();
+      // Validate + dedupe: bad coords / duplicate ids used to silently
+      // shrink feeds; count what was dropped in the status panel.
+      const seen=new Set(); let dropped=0;
+      const fresh=ingestFeed(raw).filter(t=>{
+        if(!isFinite(t.lat)||!isFinite(t.lon)||Math.abs(t.lat)>90||Math.abs(t.lon)>180||
+           (t.lat===0&&t.lon===0)||seen.has(t.id)){ dropped++; return false; }
+        seen.add(t.id); return true;
+      });
+      if(!fresh.length) throw new Error("feed returned 0 usable trains ("+raw.length+" raw)");
       const prev=new Map(TRAINS.filter(t=>t.feedKey===key).map(t=>[t.id,t]));
       for(const t of fresh){ const o=prev.get(t.id);
         t.targetLat=t.lat; t.targetLon=t.lon;
         if(o){ t.lat=o.lat; t.lon=o.lon; } }
       for(let i=TRAINS.length-1;i>=0;i--) if(TRAINS[i].feedKey===key) TRAINS.splice(i,1);
       TRAINS.push(...fresh);
-      FEED_STATUS[key]={label,ok:true,count:fresh.length,at:new Date()};
+      FEED_STATUS[key]={label,ok:true,count:fresh.length,dropped,at:new Date()};
       rebuildLivePoints(key,fresh);
-    }catch(e){ FEED_STATUS[key]={label,ok:false,error:String(e.message||e),at:new Date()}; }
-    updateFeedStatus(); updateCounter(); rebuildFilterOptions();
+      return;
+    }catch(e){ lastErr=e; if(attempt===0) await new Promise(r=>setTimeout(r,1500)); }
   }
+  // Keep last-good trains on the map; show the error + stale count.
+  const kept=TRAINS.filter(t=>t.feedKey===key).length;
+  FEED_STATUS[key]={label,ok:false,count:kept,stale:kept>0,
+    error:String(lastErr&&lastErr.message||lastErr),at:new Date()};
+}
+async function refreshLiveFeeds(){
+  if(liveRefreshBusy) return; liveRefreshBusy=true;
+  // Parallel: previously sequential, so one slow feed (SNCF protobuf)
+  // delayed/blocked every feed after it and the map looked dead.
+  await Promise.allSettled(LIVE_FEEDS.map(([key,label,fn])=>
+    refreshOneFeed(key,label,fn).then(()=>{ updateFeedStatus(); updateCounter(); })));
+  liveRefreshBusy=false;
+  updateFeedStatus(); updateCounter(); rebuildFilterOptions();
 }
 function updateFeedStatus(){
   const lines=LIVE_FEEDS.map(([key,label])=>{
     const s=FEED_STATUS[key];
     if(!s) return "⏳ "+label+": connecting…";
-    return s.ok?("🟢 <b>"+label+"</b>: "+s.count+" LIVE trains")
-               :("🔴 "+label+": unavailable ("+s.error+")");
+    const when=s.at?s.at.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"";
+    return s.ok?("🟢 <b>"+label+"</b>: "+s.count+" LIVE trains"+(s.dropped?" ("+s.dropped+" dropped: bad coords/dupes)":"")+" · "+when)
+               :("🔴 "+label+": FAILED ("+s.error+")"+(s.stale?" — showing last-good "+s.count+" trains":" — no trains from this feed")+" · "+when);
   });
   let workerLines;
   if(WORKER_STATUS.state==="off")
@@ -1291,7 +1481,7 @@ function updateFeedStatus(){
 /* ---------- State / filters / counter ---------- */
 const IS_PHONE=matchMedia("(max-width:760px),(max-height:500px) and (pointer:coarse)").matches;
 const IS_TOUCH=matchMedia("(pointer:coarse)").matches;
-const state={mode:"3d",base:"sat",railLines:true,selected:null,follow:false,
+const state={mode:"3d",base:"sat",railLines:true,selected:null,follow:false,showStations:false,
   filters:{passenger:true,freight:true,liveOnly:false,operator:"",cls:"",country:"",region:""}};
 const $=id=>document.getElementById(id);
 function isVisible(t){
@@ -1381,6 +1571,23 @@ function modelForTrain(t){
   for(const [re,file] of MODEL_RULES) if(re.test(stock)||re.test(t.service||"")) return file;
   return null; // no European model: box consist fallback
 }
+const MODEL_AXIS_FIX=(()=>{ // built lazily once Cesium exists
+  let q=null;
+  return ()=>{
+    if(q) return q;
+    // Pack axes: X=length/forward, Y=width, Z=up. Cesium glTF: Y=up,
+    // -Z=forward, X=side. Rotation mapping pack->glTF:
+    // X->-Z, Y->-X, Z->Y (proper rotation; width flip invisible on a symmetric coach).
+    const m=new Cesium.Matrix3(0,-1,0, 0,0,1, -1,0,0); // rows; columns = images of X,Y,Z (det +1)
+    q=Cesium.Quaternion.fromRotationMatrix(m);
+    return q;
+  };
+})();
+function modelOrientation(position,headingRad){
+  const q=Cesium.Transforms.headingPitchRollQuaternion(position,
+    new Cesium.HeadingPitchRoll(headingRad,0,0));
+  return Cesium.Quaternion.multiply(q,MODEL_AXIS_FIX(),new Cesium.Quaternion());
+}
 function cesiumProvider(src){
   return new Cesium.UrlTemplateImageryProvider({url:src.url,credit:src.credit,maximumLevel:src.maxZoom,
     tilingScheme:new Cesium.WebMercatorTilingScheme()});
@@ -1403,6 +1610,46 @@ function rebuildLivePoints(feedKey,fresh){
     pointCollection.remove(p); pointByTrain.delete(id);
   }
   for(const t of fresh) addPoint(t);
+}
+function stationIconCanvas(){
+  const cv=document.createElement("canvas"); cv.width=cv.height=64;
+  const x=cv.getContext("2d");
+  x.fillStyle="#0a84ff"; x.strokeStyle="#fff"; x.lineWidth=4;
+  x.beginPath(); x.roundRect(4,4,56,56,12); x.fill(); x.stroke();
+  x.fillStyle="#fff"; x.beginPath(); x.roundRect(18,12,28,30,6); x.fill();
+  x.fillStyle="#0a84ff"; x.fillRect(22,18,20,10);
+  x.beginPath(); x.arc(25,36,3,0,7); x.arc(39,36,3,0,7); x.fill();
+  x.strokeStyle="#fff"; x.lineWidth=4; x.beginPath();
+  x.moveTo(20,52); x.lineTo(26,42); x.moveTo(44,52); x.lineTo(38,42); x.stroke();
+  return cv;
+}
+function topDownCoachCanvas(body,accent){
+  // Top view of one coach, nose pointing UP (= north, icon-rotate=bearing)
+  const cv=document.createElement("canvas"); cv.width=48; cv.height=128;
+  const x=cv.getContext("2d");
+  x.fillStyle=body; x.strokeStyle="rgba(0,0,0,.85)"; x.lineWidth=3;
+  x.beginPath(); x.roundRect(6,4,36,120,14); x.fill(); x.stroke();
+  x.fillStyle=accent||"#fff"; x.fillRect(6,26,36,7); x.fillRect(6,95,36,7);
+  x.fillStyle="rgba(255,255,255,.88)";
+  x.beginPath(); x.roundRect(13,10,22,13,5); x.fill();      // cab windshield (top)
+  x.fillStyle="rgba(20,30,45,.85)";
+  for(let i=0;i<5;i++){ x.fillRect(10,40+i*11,7,8); x.fillRect(31,40+i*11,7,8); } // side windows
+  x.fillStyle="rgba(255,255,255,.35)"; x.fillRect(20,34,8,62); // roof spine
+  return cv;
+}
+let stationBillboards=null;
+function applyStations3d(){
+  if(!viewer) return;
+  if(!stationBillboards){
+    stationBillboards=viewer.scene.primitives.add(new Cesium.BillboardCollection());
+    const img=stationIconCanvas().toDataURL();
+    for(const st of STATIONS) stationBillboards.add({
+      position:Cesium.Cartesian3.fromDegrees(st.lon,st.lat,400), image:img,
+      width:22,height:22, id:"STATION:"+st.name,
+      scaleByDistance:new Cesium.NearFarScalar(2e5,1.0,3e6,0.35),
+      distanceDisplayCondition:new Cesium.DistanceDisplayCondition(0,2500000)});
+  }
+  stationBillboards.show=state.showStations;
 }
 function initCesium(){
   if(viewer||typeof Cesium==="undefined") return;
@@ -1434,6 +1681,7 @@ function initCesium(){
   viewer.scene.globe.maximumScreenSpaceError=IS_PHONE?3.2:2.5;
   pointCollection=viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection());
   for(const t of TRAINS) addPoint(t);
+  applyStations3d();
   selectedEntity=viewer.entities.add({
     point:{pixelSize:8,color:Cesium.Color.WHITE,outlineColor:Cesium.Color.fromCssColorString("#ff3b30"),outlineWidth:2},
     label:{font:"700 13px Inter,system-ui,sans-serif",fillColor:Cesium.Color.WHITE,
@@ -1452,7 +1700,7 @@ function initCesium(){
   for(let s=0;s<14;s++){
     const cars=[];
     for(let i=0;i<18;i++){
-      const e=viewer.entities.add({model:{uri:"models/it_etr1000.glb",scale:1,
+      const e=viewer.entities.add({model:{scale:1,
         minimumPixelSize:0,maximumScale:1,
         distanceDisplayCondition:new Cesium.DistanceDisplayCondition(0,45000)}});
       e.show=false; e._modelUri=null; cars.push(e);
@@ -1568,30 +1816,53 @@ function updateTrains3d(){
   const viewScaleKm=Math.max(0.03,h/1000*0.03);
   const showConsists=h<700000;
   const trains=showConsists?nearbyTrains(IS_PHONE?5:13):(sel?[sel]:[]);
+  // 3D models only in close/tilted 3D view — never sprinkled on the globe.
   const showModels=h<30000;
   consistPool.forEach((cars,slot)=>{
     const t=trains[slot];
     const mcars=modelPool[slot]||[];
     if(!t){ cars.forEach(e=>e.show=false); mcars.forEach(e=>e.show=false); return; }
-    const modelFile=(showModels&&slot<(IS_PHONE?3:8))?modelForTrain(t):null;
+    const modelFile=(showModels&&slot<(IS_PHONE?3:8))?t.profile.fleet:null;
     if(modelFile){
       // Real-meter GLB consist: ~18.5 m car spacing, scale 1 (no exaggeration)
-      const pts=consistPoints(t,0.0185,18);
+      const f=GR_FLEET.F[modelFile];
+      const pts=consistPoints(t,f[2]/1000,18);
       cars.forEach(e=>e.show=false);
       mcars.forEach((e,i)=>{
         if(i>=pts.length){ e.show=false; return; }
         const p=pts[i];
-        const file=(t.type==="freight"&&i>0)?WAGON_MODELS[i%WAGON_MODELS.length]:modelFile;
-        const uri=modelUri(file);
-        if(!uri){ e.show=false; return; }
+        const last=i===pts.length-1;
+        const uri=GR_FLEET.uri(modelFile,f[5]==="L"?(i===0?"end":"mid"):(i===0||last)?"end":(i===1||i===pts.length-2)?"panto":"mid");
         if(e._modelUri!==uri){ e.model.uri=new Cesium.ConstantProperty(uri); e._modelUri=uri; }
         e.show=true; e._trainId=t.id;
         e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,0);
         const heading=t.corridorId?(t.dir>0?p.bearing:p.bearing+Math.PI):p.bearing;
-        e.orientation=Cesium.Transforms.headingPitchRollQuaternion(
-          e.position.getValue(Cesium.JulianDate.now()),new Cesium.HeadingPitchRoll(heading,0,0));
+        // Cesium points glTF +Z east at heading 0; the last cab car faces backwards
+        e.orientation=Cesium.Transforms.headingPitchRollQuaternion(e.position.getValue(Cesium.JulianDate.now()),
+          new Cesium.HeadingPitchRoll(heading-Math.PI/2+(last&&i>0?Math.PI:0),0,0));
       });
       return;
+    }
+    // Non-fleet trains keep the Europe-pack GLBs (freight wagons etc.)
+    const legacyFile=(showModels&&slot<(IS_PHONE?3:8))?modelForTrain(t):null;
+    if(legacyFile){
+      const pts=consistPoints(t,0.0185,18);
+      cars.forEach(e=>e.show=false);
+      let any=false;
+      mcars.forEach((e,i)=>{
+        if(i>=pts.length){ e.show=false; return; }
+        const p=pts[i];
+        const file=(t.type==="freight"&&i>0)?WAGON_MODELS[i%WAGON_MODELS.length]:legacyFile;
+        const uri=modelUri(file);
+        if(!uri){ e.show=false; return; }
+        any=true;
+        if(e._modelUri!==uri){ e.model.uri=new Cesium.ConstantProperty(uri); e._modelUri=uri; }
+        e.show=true; e._trainId=t.id;
+        e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,0);
+        const heading=t.corridorId?(t.dir>0?p.bearing:p.bearing+Math.PI):p.bearing;
+        e.orientation=modelOrientation(e.position.getValue(Cesium.JulianDate.now()),heading);
+      });
+      if(any) return;
     }
     mcars.forEach(e=>e.show=false);
     const spacing=spacingKmFor(t,viewScaleKm);
@@ -1650,10 +1921,38 @@ function consistGeoJSON(){
     if(pts.length>1) lines.push({type:"Feature",properties:{id:t.id,color:t.profile.body,
       selected:state.selected===t.id?1:0},
       geometry:{type:"LineString",coordinates:pts.map(p=>[p.lon,p.lat])}});
-    for(const p of pts) cars.push({type:"Feature",properties:{id:t.id,color:t.profile.body},
+    for(const p of pts) cars.push({type:"Feature",properties:{id:t.id,color:t.profile.body,
+      icon:"coach-"+t.profile.body.replace("#","")+"-"+String(t.profile.accent).replace("#",""),
+      bearing:((p.bearing/D2R)+(t.corridorId&&t.dir<0?180:0)+360)%360},
       geometry:{type:"Point",coordinates:[p.lon,p.lat]}});
   }
   return {lines:{type:"FeatureCollection",features:lines},cars:{type:"FeatureCollection",features:cars}};
+}
+function stationsGeoJSON(){
+  return {type:"FeatureCollection",features:STATIONS.map(st=>({type:"Feature",
+    properties:{name:st.name,country:st.country},
+    geometry:{type:"Point",coordinates:[st.lon,st.lat]}}))};
+}
+function applyStations2d(){
+  if(!map) return;
+  for(const id of ["station-clusters","station-cluster-count","station-icons"])
+    if(map.getLayer(id)) map.setLayoutProperty(id,"visibility",state.showStations?"visible":"none");
+}
+function registerMapIcons(){
+  if(!map) return;
+  if(!map.hasImage("station-icon")){
+    const cv=stationIconCanvas();
+    map.addImage("station-icon",{width:cv.width,height:cv.height,
+      data:cv.getContext("2d").getImageData(0,0,cv.width,cv.height).data},{pixelRatio:2});
+  }
+  const seen=new Set();
+  for(const t of TRAINS){
+    const name="coach-"+t.profile.body.replace("#","")+"-"+String(t.profile.accent).replace("#","");
+    if(seen.has(name)||map.hasImage(name)) continue; seen.add(name);
+    const cv=topDownCoachCanvas(t.profile.body,t.profile.accent);
+    map.addImage(name,{width:cv.width,height:cv.height,
+      data:cv.getContext("2d").getImageData(0,0,cv.width,cv.height).data},{pixelRatio:2});
+  }
 }
 function initMapLibre(){
   if(map||typeof maplibregl==="undefined") return;
@@ -1669,7 +1968,9 @@ function initMapLibre(){
         consistLines:{type:"geojson",data:{type:"FeatureCollection",features:[]}},
         carPoints:{type:"geojson",data:{type:"FeatureCollection",features:[]}},
         headPoints:{type:"geojson",data:{type:"FeatureCollection",features:[]},
-          cluster:true,clusterRadius:42,clusterMaxZoom:5}
+          cluster:true,clusterRadius:42,clusterMaxZoom:5},
+        stations:{type:"geojson",data:stationsGeoJSON(),
+          cluster:true,clusterRadius:46,clusterMaxZoom:9}
       },
       layers:[
         {id:"sat-layer",type:"raster",source:"sat"},
@@ -1690,8 +1991,26 @@ function initMapLibre(){
           paint:{"line-color":"#ffffff","line-width":1,"line-dasharray":[2,3],"line-opacity":.55}},
         {id:"consist-line",type:"line",source:"consistLines",layout:{"line-cap":"round","line-join":"round"},
           paint:{"line-color":["get","color"],"line-width":["interpolate",["linear"],["zoom"],6,2,10,3.5,14,5],"line-opacity":.95}},
-        {id:"car-points",type:"circle",source:"carPoints",
+        {id:"car-points",type:"circle",source:"carPoints",maxzoom:9,
           paint:{"circle-radius":["interpolate",["linear"],["zoom"],6,1.8,10,2.6,14,3.5],"circle-color":["get","color"],"circle-stroke-color":"#000","circle-stroke-width":0.7}},
+        // 2D = TOP-DOWN view: oriented coach sprites seen from above,
+        // nose along track bearing (never a side/3D view in 2D).
+        {id:"car-topdown",type:"symbol",source:"carPoints",minzoom:9,
+          layout:{"icon-image":["get","icon"],"icon-rotate":["get","bearing"],
+            "icon-rotation-alignment":"map","icon-allow-overlap":true,"icon-ignore-placement":true,
+            "icon-size":["interpolate",["linear"],["zoom"],9,0.16,12,0.30,15,0.55,17,0.9]}},
+        {id:"station-clusters",type:"circle",source:"stations",filter:["has","point_count"],
+          layout:{visibility:"none"},
+          paint:{"circle-radius":["step",["get","point_count"],10,20,13,100,16],
+            "circle-color":"rgba(10,132,255,.85)","circle-stroke-color":"#fff","circle-stroke-width":1.2}},
+        {id:"station-cluster-count",type:"symbol",source:"stations",filter:["has","point_count"],
+          layout:{visibility:"none","text-field":["get","point_count_abbreviated"],"text-size":11,"text-font":["Noto Sans Bold"]},
+          paint:{"text-color":"#fff"}},
+        {id:"station-icons",type:"symbol",source:"stations",filter:["!",["has","point_count"]],
+          layout:{visibility:"none","icon-image":"station-icon","icon-size":0.42,
+            "icon-allow-overlap":true,"text-field":["step",["zoom"],"",11,["get","name"]],
+            "text-size":11,"text-font":["Noto Sans Bold"],"text-offset":[0,1.15],"text-anchor":"top"},
+          paint:{"text-color":"#fff","text-halo-color":"rgba(0,0,0,.85)","text-halo-width":1.4}},
         {id:"clusters",type:"circle",source:"headPoints",filter:["has","point_count"],
           paint:{"circle-radius":["step",["get","point_count"],11,50,14,200,18],
             "circle-color":"rgba(10,12,16,.85)","circle-stroke-color":"#ffd60a","circle-stroke-width":1.5}},
@@ -1706,7 +2025,8 @@ function initMapLibre(){
       ]}});
   map.addControl(new maplibregl.NavigationControl({showCompass:true}),"bottom-right");
   map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
-  map.on("load",()=>{ mapReady=true; applyBase2d(); applyRail2d(); updateTrains2d(true); });
+  map.on("load",()=>{ mapReady=true; registerMapIcons(); applyBase2d(); applyRail2d(); applyStations2d(); updateTrains2d(true); });
+  map.on("styledata",()=>{ registerMapIcons(); applyStations2d(); });
   map.on("click","clusters",e=>{
     const f=e.features&&e.features[0]; if(!f) return;
     map.getSource("headPoints").getClusterExpansionZoom(f.properties.cluster_id,(err,zoom)=>{
@@ -1728,6 +2048,14 @@ function initMapLibre(){
       }
       if(best.properties.id) selectTrain(best.properties.id,false);
     }
+  });
+  map.on("click","station-icons",e=>{
+    const f=e.features&&e.features[0]; if(!f) return;
+    const tip=$("tooltip");
+    tip.style.display="block"; tip.style.left=(e.originalEvent.clientX+14)+"px";
+    tip.style.top=(e.originalEvent.clientY+14)+"px";
+    tip.textContent="🚉 "+f.properties.name+(f.properties.country?" ("+f.properties.country+")":"");
+    setTimeout(()=>tip.style.display="none",3500);
   });
   map.on("mousemove","corridor-line",e=>{
     const f=e.features&&e.features[0],tip=$("tooltip"); if(!f) return;
@@ -1751,7 +2079,7 @@ function applyRail2d(){
 }
 let last2dUpdate=0;
 function updateTrains2d(force){
-  if(!map||!mapReady) return;
+  if(!map||!map.getSource("headPoints")) return;
   const now=performance.now();
   if(!force&&now-last2dUpdate<800) return;
   last2dUpdate=now;
@@ -1808,6 +2136,61 @@ for(const [label,lon,lat,zoom] of JUMPS){
 function badge(t){ return t.live
   ? '<span class="badge live">LIVE</span> <span class="badge conf">'+t.confidence+'% confidence</span>'
   : '<span class="badge sched">SCHEDULED (EST.)</span> <span class="badge conf">'+t.confidence+'% confidence</span>'; }
+function fmtTime(epochS){
+  if(!epochS||!isFinite(epochS)) return "—";
+  return new Date(epochS*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+}
+function timetableRows(t){
+  // Returns [{name,arr,dep,delay,state}] epoch seconds; state done|next|future
+  const nowS=Date.now()/1000, rows=[];
+  if(t.stopTimes&&t.stopTimes.length){
+    let nextSet=false;
+    for(const x of t.stopTimes){
+      const ref=x.dep||x.arr;
+      let st="future";
+      if(ref&&ref<nowS-60) st="done";
+      else if(!nextSet){ st="next"; nextSet=true; }
+      rows.push({name:x.name,arr:x.arr||0,dep:x.dep||0,
+        delay:x.delay!=null?x.delay:(x.schArr&&x.arr?Math.round((x.arr-x.schArr)/60):null),state:st});
+    }
+    return {rows,note:t.live?"Times from the live feed (arr/dep, delay vs schedule where published)."
+                             :"Scheduled pattern times."};
+  }
+  if(t.corridorId){
+    const c=corridorById[t.corridorId];
+    const names=t.dir>0?c.stops:[...c.stops].reverse();
+    const cum=t.dir>0?c.stopCum:[...c.stopCum].reverse().map(v=>c.lengthKm-v);
+    const legStart=t.legStartS||nowS, travel=t.travelS||3600;
+    let nextSet=false;
+    names.forEach((name,i)=>{
+      const frac=c.lengthKm?cum[i]/c.lengthKm:0;
+      const at=legStart+frac*travel+(t.delay||0)*60;
+      const isFirst=i===0,isLast=i===names.length-1;
+      let st="future";
+      if(at<nowS-60) st="done"; else if(!nextSet){ st="next"; nextSet=true; }
+      rows.push({name,arr:isFirst?0:at,dep:isLast?0:at+(isFirst?0:90),
+        delay:t.delay||0,state:st});
+    });
+    return {rows,note:"SCHEDULED (EST.) pattern timetable — derived from corridor length, service speed and this train's phase; not an operator-published timetable."};
+  }
+  // Live train without published stop times: origin/destination + ETA estimate
+  const hp=headPos(t);
+  const dest=stationByName.get(String(t.destination||"").toLowerCase());
+  let eta=0;
+  if(dest&&t.speed>5) eta=nowS+haversine([hp.lat,hp.lon],[dest.lat,dest.lon])/t.speed*3600;
+  rows.push({name:t.origin||"—",arr:0,dep:0,delay:t.delay||0,state:"done"});
+  rows.push({name:t.destination||"—",arr:eta,dep:0,delay:t.delay||0,state:"next"});
+  return {rows,note:"This feed publishes position"+(t.delay?" and delay":"")+" but no stop times; destination time is a distance/speed estimate."};
+}
+function timetableHTML(t){
+  const {rows,note}=timetableRows(t);
+  if(!rows.length) return '<div class="ttnote">No station data for this train.</div>';
+  return '<table class="ttable"><tr><th>Station</th><th>Arr</th><th>Dep</th><th>Delay</th></tr>'+
+    rows.map(r=>'<tr class="'+r.state+'"><td>'+(r.state==="next"?"▸ ":"")+r.name+"</td><td>"+
+      fmtTime(r.arr)+"</td><td>"+fmtTime(r.dep)+'</td><td class="'+(r.delay>0?"dly":"")+'">'+
+      (r.delay==null?"—":r.delay>0?"+"+r.delay+" min":"on time")+"</td></tr>").join("")+
+    '</table><div class="ttnote">'+note+"</div>";
+}
 function selectTrain(id,zoomTo){
   const t=TRAINS.find(x=>x.id===id); if(!t) return;
   state.selected=id;
@@ -1830,8 +2213,8 @@ function selectTrain(id,zoomTo){
     '<div class="kv"><span>Position</span><b id="inspPos">'+hp.lat.toFixed(4)+", "+hp.lon.toFixed(4)+"</b></div>"+
     '<div class="kv"><span>Track class</span><b>'+t.cls+"</b></div>"+
     '<div class="kv"><span>Position source</span><b>'+t.source+"</b></div>"+
-    (stops.length?'<div class="stops">'+stops.slice(0,14).map((s,i)=>
-      '<div class="'+(i<stopIdx?"done":i===stopIdx?"next":"")+'">'+(i===stopIdx?"▸ ":"· ")+s+"</div>").join("")+"</div>":"")+
+    '<button id="ttBtn">🚉 Stations &amp; arrival/departure times</button>'+
+    '<div id="ttBox" style="display:none"></div>'+
     '<button id="followBtn" class="'+(state.follow?"on":"")+'">'+
       (state.follow?"Following — tap to release":"Lock camera to train")+"</button>";
   $("inspector").insertAdjacentHTML("afterbegin",'<button class="sheetClose" id="inspClose" aria-label="Close">✕</button>');
@@ -1839,6 +2222,11 @@ function selectTrain(id,zoomTo){
   if(IS_PHONE) $("filters").classList.add("hidden");
   $("inspector").classList.remove("hidden");
   $("followBtn").onclick=()=>{ state.follow=!state.follow; selectTrain(id,false); };
+  $("ttBtn").onclick=()=>{ const box=$("ttBox");
+    const open=box.style.display==="none";
+    box.style.display=open?"block":"none";
+    if(open) box.innerHTML=timetableHTML(t);
+    $("ttBtn").textContent=open?"🚉 Hide stations & times":"🚉 Stations & arrival/departure times"; };
   if(zoomTo){ const h=headPos(t); setView(h.lon,h.lat,Math.max(getView().zoom,8.5),true); }
   updateTrains2d(true);
 }
@@ -1867,12 +2255,19 @@ $("baseSeg").addEventListener("click",e=>{
   [...$("baseSeg").children].forEach(x=>x.classList.toggle("on",x===b));
   applyBase3d(); applyBase2d();
 });
+$("stationBtn").onclick=()=>{
+  state.showStations=!state.showStations;
+  $("stationBtn").classList.toggle("on",state.showStations);
+  $("stationBtn").setAttribute("aria-pressed",String(state.showStations));
+  $("stationBtn").textContent=state.showStations?"🚉 Stations ON ("+STATIONS.length.toLocaleString()+")":"🚉 Stations";
+  applyStations3d(); applyStations2d();
+};
 $("filterBtn").onclick=()=>{ const f=$("filters"); f.classList.toggle("hidden");
   if(IS_PHONE&&!f.classList.contains("hidden")) $("inspector").classList.add("hidden"); };
 if(IS_PHONE){
   // topbar has backdrop-filter, which would trap position:fixed children:
   // move the thumb dock to <body> so it really pins to the screen bottom.
-  for(const id of ["modeSeg","baseSeg","filterBtn"]) document.body.appendChild($(id));
+  for(const id of ["modeSeg","baseSeg","filterBtn","stationBtn"]) document.body.appendChild($(id));
   $("filters").classList.add("hidden"); // phones start with the globe, not a sheet
   document.querySelector('#modeSeg [data-mode="3d"]').textContent="3D";
   document.querySelector('#modeSeg [data-mode="2d"]').textContent="2D";
@@ -1917,10 +2312,11 @@ function updateScheduledPositions(){
     const travelS=c.lengthKm/effSpeed*3600, dwellS=300;
     const cycleS=2*travelS+2*dwellS;
     let ph=((nowS+t.phase*cycleS)%cycleS+cycleS)%cycleS;
-    if(ph<travelS){ t.dir=1; t.progress=ph/travelS; }
-    else if(ph<travelS+dwellS){ t.dir=1; t.progress=1; }
-    else if(ph<2*travelS+dwellS){ t.dir=-1; t.progress=1-(ph-travelS-dwellS)/travelS; }
-    else { t.dir=-1; t.progress=0; }
+    if(ph<travelS){ t.dir=1; t.progress=ph/travelS; t.legStartS=nowS-ph; }
+    else if(ph<travelS+dwellS){ t.dir=1; t.progress=1; t.legStartS=nowS-ph; }
+    else if(ph<2*travelS+dwellS){ t.dir=-1; t.progress=1-(ph-travelS-dwellS)/travelS; t.legStartS=nowS-ph+travelS+dwellS; }
+    else { t.dir=-1; t.progress=0; t.legStartS=nowS-ph+travelS+dwellS; }
+    t.travelS=travelS; t.dwellS=dwellS;
     t.origin=t.dir>0?c.stops[0]:c.stops[c.stops.length-1];
     t.destination=t.dir>0?c.stops[c.stops.length-1]:c.stops[0];
   }
@@ -1993,7 +2389,7 @@ addEventListener("resize",()=>{ clearTimeout(resizeT); resizeT=setTimeout(()=>{
   if(viewer) viewer.resize(); if(map) map.resize(); },150); });
 addEventListener("orientationchange",()=>setTimeout(()=>{
   if(viewer) viewer.resize(); if(map) map.resize(); },300));
-window.GR={state,TRAINS,CORRIDORS,FEED_STATUS,selectTrain,setView,getView,headPos,visibleTrains,
+window.GR={state,TRAINS,CORRIDORS,STATIONS,FEED_STATUS,selectTrain,setView,getView,headPos,visibleTrains,timetableRows,refreshLiveFeeds,
   setTimeScale,timeScale:()=>timeScale,stockAudit,modelForTrain,modelPool:()=>modelPool,cameraHeight,simNowMs,updateScheduledPositions,spacingKmFor,
   counts(){ const byRegion={},byCountry={};
     for(const t of TRAINS){ byRegion[t.region]=(byRegion[t.region]||0)+1; byCountry[t.country]=(byCountry[t.country]||0)+1; }

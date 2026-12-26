@@ -1,0 +1,105 @@
+# GloriusRails — HANDOFF for Claude (2026-12-26 fix round)
+
+Mohamed will send this ZIP to Claude for further fixes. **Do not publish to
+GitHub in this round** — the ZIP is the deliverable. Live site (previous
+build): https://imnotluciano.github.io/gloriusrails/
+
+## What was fixed in this round
+
+### 1. Live feeds (was: ~1 live train visible)
+Root causes / robustness fixes in `index.html`:
+- Feeds were fetched **sequentially**; one slow feed (SNCF GTFS-RT
+  protobuf) delayed everything after it. Now **parallel**
+  (`Promise.allSettled`), with **one retry** per feed and **last-good
+  retention**: a failed poll no longer blanks a country, and the feed
+  status panel shows the real error + stale count + timestamp instead
+  of silently showing ~nothing.
+- Added validation/dedupe (bad coords, 0,0, duplicate ids) with the
+  dropped count shown in the status panel.
+- **Three new direct browser feeds** (CORS `*` verified 2026-12-26, no
+  key, no Worker needed): 🇺🇸 MTA LIRR + Metro-North GTFS-RT vehicle
+  positions (generic GTFS-RT vehicle decoder added), 🇧🇪 iRail SNCB
+  liveboards (8 stations, board-estimated, labelled), 🇨🇭
+  transport.opendata.ch SBB stationboards (8 stations, board-estimated,
+  labelled).
+- Amtrak now carries real per-station arr/dep times + delay; SNCF
+  carries stopTimes with delays (used by the timetable panel).
+
+Verified live counts (real feed payloads, 2026-12-26 ~19:33 CET,
+headless Chromium with network interception):
+Amtrak 173 · MTA 96 · Finland VR 126 · Norway Entur 84 · SNCF 630 ·
+Belgium iRail 34 · Switzerland 40 → **1,183 LIVE trains**, 4,340
+scheduled, 5,523 total. Counts vary by time of day.
+
+Still Worker-only (no CORS headers — checked 2026-12-26): SEPTA,
+MBTA, Renfe, VIA Rail, Irish Rail (also http/mixed-content), plus
+Italy ViaggiaTreno etc. See `BACKEND.md` / `cloudflare-worker.js`.
+Mohamed has **not yet deployed the Worker**, so Italy live still
+depends on that step.
+
+### 2. 3D model POV
+- The Europe GLB pack is **+X forward, +Y width, +Z up**
+  (`metadata.json`), not glTF Y-up. Models were placed with no axis
+  correction → lying on their side / wrong POV. Added
+  `MODEL_AXIS_FIX` quaternion (X→−Z, Y→−X, Z→Y) multiplied into the
+  heading orientation in Cesium.
+- Models show only at close 3D zoom (<30 km camera height), never on
+  the globe view.
+- **2D mode is now top-down**: oriented top-view coach sprites
+  (canvas-generated per livery, nose along track bearing,
+  `icon-rotate` + map alignment) at zoom ≥9, replacing side-on dots.
+
+### 3. Stations + timetable
+- **🚉 Stations button** (top bar desktop / thumb dock mobile) toggles
+  station icons worldwide: **4,241 stations** = every corridor stop
+  (384 corridors, all continents) + 3,408 official SNCF GTFS stations,
+  deduplicated. 2D: clustered, labels from zoom 11, click shows name.
+  3D: billboard icons, distance-gated (<2,500 km) so the globe stays
+  clean.
+- **Train inspector → “🚉 Stations & arrival/departure times”**
+  button: full stop list with Arr / Dep / Delay, past stops dimmed,
+  next stop highlighted. Live trains use feed stop times (SNCF,
+  Amtrak; board feeds show their board departure). Scheduled trains
+  show a pattern timetable derived from corridor length/speed/phase,
+  explicitly labelled SCHEDULED (EST.), not an operator timetable.
+  Live trains without published stop times show origin/destination +
+  distance/speed ETA, labelled as an estimate.
+
+### Scheduled trains audit
+4,340 scheduled trains across 384 corridors; positions are a pure
+function of the real clock (1× default). Leg start/travel time are now
+stored per train (`legStartS`, `travelS`) so the timetable matches the
+dot on the map. France scheduled trains hide when SNCF live ≥25
+(replaced by real data); same for Worker countries ≥25 (except Italy).
+
+## Known limits / next for Claude
+- Headless verification used mocked tiles (VM browser can't reach
+  CDNs) + real downloaded feed payloads; check on a real device,
+  especially model orientation at close zoom and iOS Safari.
+- Board feeds (BE/CH) place trains at the board station — labelled,
+  no GPS exists publicly.
+- Station dataset = corridor stops + SNCF GTFS; not every minor
+  station on Earth (that needs a baked OSM station extract).
+- Netherlands live still needs NS key / NDOV server; Italy live needs
+  Mohamed's Cloudflare Worker deploy (`BACKEND.md`).
+- 13 corridors have partial real-track geometry (ferry strait etc.).
+
+## Files
+`index.html` (app), `geometry.js` (baked OSM rail geometry),
+`sncf-stops.js`, `models-data.js` (base64 GLBs for Pages),
+`models/*.glb` + `metadata.json` (Europe pack v1),
+`cloudflare-worker.js` + `BACKEND.md`, `README.md`, `LICENSE`.
+
+## Claude round (returned 2026-12-26, verified by Muse before publishing)
+- New `trains3d.js`: 36 procedural fleets (typical formation per route,
+  vagonweb reference) generating real-metre GLBs in-browser (blob URLs,
+  no file fetch) + `fleetFor()` stock resolution by operator/service.
+  `models/fleet/*.glb` in Claude's ZIP were unreferenced duplicates of
+  the procedural models and were dropped (2.4 MB, would 404-risk on
+  Pages for no benefit); Europe pack GLBs remain via `models-data.js`.
+- Entur Norway: 3 operators fetched in parallel (allSettled).
+- Muse micro-fix: non-fleet trains (freight wagons, Amtrak, etc.)
+  keep Europe-pack GLB models instead of falling back to boxes.
+- Verified headless desktop+mobile with real feed payloads:
+  ~1,084-1,095 LIVE, stock audit PASS, 4,241 stations, timetable OK,
+  3D model upright/aligned at close zoom, 2D top-down coaches.
