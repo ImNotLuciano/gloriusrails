@@ -126,3 +126,6 @@ dot on the map. France scheduled trains hide when SNCF live ≥25
 - Corridor geometry re-baked BRouter rail, ~1.5 m simplification, 1e6.
 - Models: trackHeight() scene sampling cache; live GPS snapped to
   nearest corridor track within 300 m.
+
+## 2026-12-26 ORM-only tracks
+- Removed OpenFreeMap rail layer, corridor highlight lines (2D+3D), Overpass 3D tracks. ONLY OpenRailwayMap tracks now: classic ORM raster standard tiles (a/b/c.tiles.openrailwaymap.org), verified 200 for our origin, CC-BY-SA attribution on map. Raster tradeoff: ORM style also draws tram/metro pink. ORM-vector MLT tiles 403 until referer allowlisted — see ORM_ALLOWLIST_ISSUE.md (Mohamed posts); then switch to filtered vector feature=rail to drop tram/metro. Worker unchanged.
