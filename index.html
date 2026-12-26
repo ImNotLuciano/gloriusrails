@@ -1,0 +1,1505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GloriusRails — Global Heavy Rail Tracker</title>
+<link href="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--glass:rgba(10,12,16,.72);--glass2:rgba(16,20,28,.85);--line:rgba(255,255,255,.16);--txt:#f4f6f8;--mut:#9aa7b4}
+  html,body{height:100%;overflow:hidden;background:#000;color:var(--txt);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  #cesiumContainer,#map2d{position:fixed;inset:0;width:100%;height:100%}
+  #map2d{display:none}
+  .cesium-widget-credits{font-size:10px!important}
+  .maplibregl-ctrl-attrib{font-size:10px}
+  .glass{background:var(--glass);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.14)}
+  #topbar{position:fixed;top:14px;left:14px;right:14px;display:flex;gap:10px;align-items:center;padding:10px 14px;z-index:10;flex-wrap:wrap}
+  #logo{font-size:22px;font-weight:800;letter-spacing:.4px;white-space:nowrap}
+  #logo span{color:#ff3b30}
+  #tagline{font-size:11px;color:var(--mut);white-space:nowrap}
+  #counter{font-size:12px;font-weight:700;white-space:nowrap;background:rgba(52,199,89,.14);border:1px solid rgba(52,199,89,.45);color:#b9f4c9;border-radius:999px;padding:6px 12px}
+  #search{flex:1;min-width:170px;background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:9px 12px;font-size:14px;outline:none}
+  #search:focus{border-color:rgba(255,255,255,.45)}
+  .seg{display:flex;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{background:transparent;border:0;color:var(--mut);padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer}
+  .seg button.on{background:#f4f6f8;color:#000}
+  .btn{background:rgba(255,255,255,.08);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer}
+  .btn:hover{background:rgba(255,255,255,.16)}
+  #filters{position:fixed;top:92px;left:14px;width:258px;max-height:calc(100vh - 190px);overflow:auto;padding:16px;z-index:9;transition:transform .35s ease,opacity .35s}
+  #filters.hidden{transform:translateX(-115%);opacity:0;pointer-events:none}
+  #filters h3,#inspector h3{font-size:12px;text-transform:uppercase;letter-spacing:1.6px;color:var(--mut);margin-bottom:12px}
+  .frow{display:flex;align-items:center;gap:9px;margin:9px 0;font-size:14px;cursor:pointer}
+  .frow input{accent-color:#fff;width:16px;height:16px}
+  select{width:100%;background:rgba(255,255,255,.08);color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:8px;margin:4px 0 12px;font-size:13px}
+  select option{color:#000}
+  .flabel{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:1px}
+  #selftest,#feedstatus{margin-top:12px;padding:10px;border:1px solid rgba(52,199,89,.45);border-radius:10px;font-size:12px;line-height:1.55;color:#b9f4c9;background:rgba(52,199,89,.08)}
+  #feedstatus{border-color:rgba(255,204,0,.4);color:#ffe9a3;background:rgba(255,204,0,.07)}
+  #inspector{position:fixed;top:92px;right:14px;width:304px;max-height:calc(100vh - 190px);overflow:auto;padding:18px;z-index:9;transition:transform .35s ease,opacity .35s}
+  #inspector.hidden{transform:translateX(115%);opacity:0;pointer-events:none}
+  #inspector h2{font-size:20px;margin-bottom:2px}
+  .sub{color:var(--mut);font-size:13px;margin-bottom:12px}
+  .badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.6px;vertical-align:middle}
+  .badge.live{background:#34c759;color:#03150a}
+  .badge.sched{background:#ffcc00;color:#1d1600}
+  .badge.conf{background:rgba(255,255,255,.14);color:var(--txt);font-weight:600}
+  .kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:13px}
+  .kv b{text-align:right;font-weight:600}
+  .kv span{color:var(--mut)}
+  #consistBar{display:flex;gap:2px;margin:12px 0 4px}
+  #consistBar div{height:16px;border-radius:3px;flex:1}
+  .stops{font-size:13px;line-height:1.9;margin-top:8px}
+  .stops .done{color:var(--mut);text-decoration:line-through}
+  .stops .next{font-weight:800}
+  #followBtn{width:100%;margin-top:14px;padding:11px;border-radius:11px;border:0;background:#f4f6f8;color:#000;font-weight:800;font-size:14px;cursor:pointer}
+  #followBtn.on{background:#ff3b30;color:#fff}
+  #legend{position:fixed;left:14px;bottom:34px;padding:12px 16px;z-index:9;font-size:12px;line-height:2}
+  .dot{display:inline-block;width:22px;height:4px;border-radius:2px;vertical-align:middle;margin-right:8px}
+  #hint{position:fixed;right:14px;bottom:34px;padding:10px 14px;z-index:9;font-size:12px;color:var(--mut);max-width:360px;text-align:right}
+  #tooltip{position:fixed;pointer-events:none;z-index:20;padding:7px 11px;border-radius:9px;font-size:12px;display:none}
+  #jumpbar{position:fixed;left:50%;transform:translateX(-50%);bottom:34px;z-index:8;display:flex;gap:8px;padding:6px;max-width:96vw;overflow-x:auto}
+  .tchip{white-space:nowrap;padding:8px 13px;border-radius:999px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid var(--line);background:var(--glass2);color:var(--txt)}
+  .tchip:hover{background:#fff;color:#000}
+  #loading{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;transition:opacity .6s;text-align:center;padding:20px}
+  #loading .big{font-size:34px;font-weight:800}#loading .big span{color:#ff3b30}
+  #loading .small{color:var(--mut);font-size:13px}
+  @media(max-width:900px){#tagline{display:none}#inspector{width:260px}#legend{display:none}#hint{display:none}}
+</style>
+</head>
+<body>
+<div id="cesiumContainer"></div>
+<div id="map2d"></div>
+<div id="loading"><div class="big">Glorius<span>Rails</span></div><div class="small" id="loadingMsg">Loading real satellite globe + every train we can reach… (internet required, no API key)</div></div>
+
+<header id="topbar" class="glass">
+  <div><div id="logo">Glorius<span>Rails</span></div><div id="tagline">Heavy rail only · real satellite + real rail lines · real feeds LIVE, rest schedule-estimated</div></div>
+  <div id="counter">🚆 counting trains…</div>
+  <input id="search" list="searchList" placeholder="Search train, operator, city, station, rolling stock…">
+  <datalist id="searchList"></datalist>
+  <div class="seg" id="modeSeg"><button data-mode="3d" class="on">3D Globe</button><button data-mode="2d">2D Map</button></div>
+  <div class="seg" id="baseSeg"><button data-base="sat" class="on">Satellite</button><button data-base="black">Black Classic</button></div>
+  <button class="btn" id="filterBtn">Filters</button>
+</header>
+
+<aside id="filters" class="glass">
+  <h3>Filters</h3>
+  <label class="frow"><input type="checkbox" id="fPassenger" checked> Passenger trains</label>
+  <label class="frow"><input type="checkbox" id="fFreight" checked> Freight trains</label>
+  <label class="frow"><input type="checkbox" id="fLiveOnly"> LIVE only (real feeds)</label>
+  <label class="frow"><input type="checkbox" id="fRailLines" checked> Real rail lines (OpenRailwayMap)</label>
+  <div class="flabel" style="margin-top:12px">Country</div>
+  <select id="fCountry"><option value="">🌍 All countries</option></select>
+  <div class="flabel">Region</div>
+  <select id="fRegion"><option value="">All regions</option></select>
+  <div class="flabel">Operator</div>
+  <select id="fOperator"><option value="">All operators</option></select>
+  <div class="flabel">Track class</div>
+  <select id="fClass">
+    <option value="">All track classes</option>
+    <option value="highspeed">High-speed</option>
+    <option value="mainline">Mainline / intercity / regional</option>
+    <option value="freight">Freight corridor</option>
+  </select>
+  <div class="flabel" style="margin-top:12px">Backend Worker URL (live data unlock)</div>
+  <input id="workerUrl" placeholder="https://gloriusrails.…workers.dev" style="width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--glass2);color:var(--txt)">
+  <button class="btn" id="workerSave" style="margin-top:6px;width:100%">Connect backend</button>
+  <div id="feedstatus">Real feeds: connecting…</div>
+  <div id="selftest">Rail-only filter self-test running…</div>
+</aside>
+
+<aside id="inspector" class="glass hidden"></aside>
+
+<div id="legend" class="glass">
+  <div><span class="dot" style="background:#ff3b30"></span>High-speed line</div>
+  <div><span class="dot" style="background:#ffd60a"></span>Mainline passenger</div>
+  <div><span class="dot" style="background:#bf5af2"></span>Freight corridor</div>
+  <div><span class="badge live">LIVE</span> real feed &nbsp;<span class="badge sched">SCHEDULED (EST.)</span> interpolated</div>
+</div>
+<div id="hint" class="glass">Drag to rotate · scroll to zoom · click any train dot<br>Satellite © Esri · Rail © OpenStreetMap contributors / OpenRailwayMap</div>
+<div id="jumpbar"></div>
+<div id="tooltip" class="glass"></div>
+
+<script>window.CESIUM_BASE_URL="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/";</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Cesium.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+"use strict";
+/* =====================================================================
+   GloriusRails v3 — EVERY train we can reach, honestly labelled.
+   ---------------------------------------------------------------------
+   REAL MAP (no API key, internet required): CesiumJS globe + Esri
+   satellite / CARTO dark, MapLibre 2D, OpenRailwayMap rail overlay.
+   REAL LIVE FEEDS (browser CORS, no key):
+   - Amtraker v3 (Amtrak USA)      https://api-v3.amtraker.com/v3/trains
+   - Digitraffic (Finland GPS)     https://rata.digitraffic.fi
+   Only trains from those feeds get the LIVE badge.
+   SCHEDULE-ESTIMATED: thousands of trains generated from ~300 real
+   corridors worldwide (operator/service/headway/speed patterns,
+   staggered both directions) and interpolated along the corridor.
+   They are tagged SCHEDULED (EST.) — never fake LIVE.
+   BLOCKED from browser (documented in README): Trenitalia ViaggiaTreno
+   (no CORS headers; HTTPS Akamai-blocked), VIA Rail (no CORS), DB
+   transport.rest (unreachable), most national APIs (key/agreement).
+   Backend tier now exists: cloudflare-worker.js (see BACKEND.md) unlocks
+   IT/RO/ES/IE/CA/US no-key + DB/SNCF/NS/… with Worker-secret keys.
+   ITALY EXPANDED: Worker rotates 144 ViaggiaTreno stations in batches
+   of 8 (Cloudflare free-plan subrequest budget); this page polls a
+   batch every 15 s and accumulates with a 12-min TTL -> several
+   hundred real Italian trains (Trenitalia AV/Regionale/Intercity,
+   Trenord, Trenitalia TPER, OBB via codiceCliente). Italo + private/
+   concessionary operators have no reachable live feed: SCHEDULED.
+   ===================================================================== */
+const TILES = {
+  esri:  {url:"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+          credit:"Esri, Maxar, Earthstar Geographics, and the GIS User Community", maxZoom:18},
+  carto: {url:"https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
+          credit:"© OpenStreetMap contributors © CARTO", maxZoom:20},
+  orm:   {url:"https://tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png",
+          credit:"© OpenStreetMap contributors, OpenRailwayMap", maxZoom:19}
+};
+
+/* ---------- Backend Worker (optional live-data unlock) ----------
+   Paste your deployed Cloudflare Worker URL here, OR open the site with
+   ?worker=https://gloriusrails.<you>.workers.dev , OR paste it in
+   Filters -> Backend Worker URL (saved in localStorage). Empty = the
+   site runs exactly as before (3 browser feeds + scheduled world).
+   Setup guide: BACKEND.md. Keys live only as Worker secrets. */
+const WORKER_URL = ""; // <-- Mohamed: paste Worker URL between the quotes
+function workerBase(){
+  const q=new URLSearchParams(location.search).get("worker");
+  if(q){ try{localStorage.setItem("gr_worker",q);}catch(e){} return q.replace(/\/+$/,""); }
+  try{ const s=localStorage.getItem("gr_worker"); if(s) return s.replace(/\/+$/,""); }catch(e){}
+  return (WORKER_URL||"").replace(/\/+$/,"");
+}
+
+/* ---------- Strict rail-only ingestion filter ---------- */
+const RAIL_MODES = new Set(["rail","heavy_rail","high_speed_rail","intercity","regional_rail","commuter_rail","freight_rail"]);
+const REJECTED_MODES = new Set(["bus","coach","metro","subway","tram","streetcar","light_rail","ferry","monorail","cable_car"]);
+function isRailOnly(item){
+  const mode = String(item.mode||item.route_type||"").toLowerCase();
+  if (REJECTED_MODES.has(mode)) return false;
+  if (RAIL_MODES.has(mode)) return true;
+  if (mode === "2") return true; // GTFS route_type 2 = rail
+  return false;
+}
+function ingestFeed(items){ return items.filter(isRailOnly); }
+function railOnlySelfTest(){
+  const sample=[{mode:"bus"},{mode:"metro"},{mode:"subway"},{mode:"tram"},{mode:"light_rail"},{mode:"ferry"},
+    {mode:"high_speed_rail"},{mode:"freight_rail"},{route_type:"2"},{route_type:"3"}];
+  const kept=ingestFeed(sample);
+  const ok=kept.length===3 && kept.every(isRailOnly);
+  console.log("[GloriusRails] rail-only self-test:",ok?"PASS":"FAIL","— rejected",sample.length-kept.length,"of",sample.length);
+  return {ok,rejected:sample.length-kept.length,total:sample.length};
+}
+
+/* ---------- Regions & rolling-stock registry ---------- */
+const REGION_OF = c => ({
+  IT:"Europe",FR:"Europe",DE:"Europe",ES:"Europe",PT:"Europe",GB:"Europe",IE:"Europe",NL:"Europe",BE:"Europe",LU:"Europe",
+  CH:"Europe",AT:"Europe",DK:"Europe",SE:"Europe",NO:"Europe",FI:"Europe",PL:"Europe",CZ:"Europe",SK:"Europe",HU:"Europe",
+  RO:"Europe",BG:"Europe",HR:"Europe",SI:"Europe",RS:"Europe",GR:"Europe",UA:"Europe",BY:"Europe",LT:"Europe",LV:"Europe",
+  EE:"Europe",RU:"Europe/Asia",TR:"Europe/Asia",
+  US:"North America",CA:"North America",MX:"North America",
+  JP:"Asia",CN:"Asia",IN:"Asia",KR:"Asia",TW:"Asia",TH:"Asia",VN:"Asia",MY:"Asia",ID:"Asia",PK:"Asia",BD:"Asia",LK:"Asia",
+  UZ:"Asia",KZ:"Asia",IR:"Asia",IL:"Asia",SA:"Asia",AE:"Asia",
+  AU:"Oceania",NZ:"Oceania",
+  AR:"South America",BR:"South America",CL:"South America",PE:"South America",CO:"South America",BO:"South America",
+  PY:"South America",UY:"South America",VE:"South America",
+  EG:"Africa",MA:"Africa",DZ:"Africa",TN:"Africa",NG:"Africa",KE:"Africa",TZ:"Africa",ET:"Africa",ZA:"Africa",
+  MZ:"Africa",AO:"Africa",SN:"Africa",SD:"Africa",UG:"Africa"
+}[c]||"Other");
+/* operator -> [body, accent, stock, cars] */
+const OPERATOR_STYLE = {
+  "Trenitalia":["#d90429","#ffffff","Frecciarossa 1000 / ETR fleet",8],
+  "Italo":["#8c0f2e","#d4af37","Italo EVO (AGV/Alstom)",11],
+  "Mercitalia Rail":["#0a7a42","#ffffff","TRAXX DC3 + wagons",16],
+  "Trenitalia AV":["#d90429","#ffffff","Frecciarossa 1000 / ETR fleet",8],
+  "Trenitalia Regionale":["#1b4f9c","#ffffff","Rock / Pop / Jazz EMU",5],
+  "Trenitalia Intercity":["#1b2a4a","#ffffff","E.464 + IC coaches",8],
+  "Trenitalia TPER":["#0b6e4f","#ffffff","Rock / Pop EMU",5],
+  "Trenord":["#0a7a42","#ffd200","Caravaggio / TSR EMU",6],
+  "Ferrovie del Sud Est":["#e87722","#ffffff","ATR 220 / Stadler DMU",3],
+  "EAV":["#c8102e","#ffffff","EAV EMU (Circumvesuviana heavy lines)",4],
+  "Ferrovienord":["#0a7a42","#ffffff","TSR / Coradia EMU",5],
+  "GTT":["#1b4f9c","#ffd200","TTR EMU (Torino-Ceres)",4],
+  "SAD":["#c8102e","#ffffff","FLIRT EMU (Val Venosta / Brennero)",4],
+  "Sistemi Territoriali":["#1b4f9c","#ffffff","ATR 120 DMU",3],
+  "La Ferroviaria Italiana":["#6a1b9a","#ffffff","Jazz EMU / ATR DMU",3],
+  "Umbria Mobilita":["#0b6e4f","#ffffff","Minuetto DMU (FCU)",3],
+  "ATAC Ferrovie":["#8c0f2e","#ffffff","MA300 EMU (Roma-Lido/Viterbo)",6],
+  "Ferrovie della Calabria":["#e87722","#1b2a4a","Stadler DMU (narrow gauge)",2],
+  "ARST":["#1b4f9c","#e87722","Stadler DMU (Sardinia narrow gauge)",2],
+  "Trentino Trasporti":["#c8102e","#ffffff","FLIRT EMU (Valsugana)",4],
+  "Rail Traction Company":["#1b2a4a","#ffd200","Vectron + intermodal wagons",18],
+  "Captrain Italia":["#0b6e4f","#ffffff","TRAXX + wagons",18],
+  "DB Cargo Italia":["#f2f2f2","#ec0016","Vectron / TRAXX + wagons",18],
+  "Oceanogate":["#1b4f9c","#ffffff","E.483 + container wagons",18],
+  "InRail":["#e87722","#1b2a4a","Vectron + wagons",18],
+  "Hupac":["#1b4f9c","#ffd200","Vectron + intermodal wagons",18],
+  "SNCF":["#8a1538","#ffffff","TGV Duplex / OUIGO",10],
+  "Deutsche Bahn":["#f2f2f2","#ec0016","ICE 3 / IC2",8],
+  "Renfe":["#ffffff","#6a1b9a","AVE S-103 Velaro",8],
+  "CP":["#0b6e4f","#ffffff","Alfa Pendular",6],
+  "LNER":["#c8102e","#ffffff","Class 800 Azuma",9],
+  "Avanti West Coast":["#1b2a4a","#e87722","Class 390 Pendolino",11],
+  "Great Western Railway":["#0a3d2e","#ffffff","Class 800 IET",9],
+  "Eurostar":["#101c4e","#ffd200","Eurostar e320",16],
+  "NS":["#ffc917","#003082","ICNG / VIRM",6],
+  "SNCB/NMBS":["#1b4f9c","#ffffff","AM80 / M7",6],
+  "MBTA Commuter Rail":["#6a1b9a","#ffffff","HSP46 + bi-level coaches",7],
+  "Long Island Rail Road":["#1b4f9c","#ffffff","M9 EMU / DE30AC coaches",8],
+  "Metro-North Railroad":["#c8102e","#ffffff","M8 EMU / P32 coaches",7],
+  "SEPTA Regional Rail":["#1b2a4a","#ffffff","Silverliner V",5],
+  "SBB CFF FFS":["#eb0000","#ffffff","Giruno / ICN",11],
+  "ÖBB":["#c8102e","#ffffff","Railjet",7],
+  "DSB":["#c8102e","#ffffff","IC4 / Vectron coaches",5],
+  "SJ":["#1b2a4a","#ffffff","X 2000 / X55",6],
+  "Vy":["#5b2d90","#ffffff","Class 74 / El 18 coaches",5],
+  "VR":["#00a651","#ffffff","Sr3 + InterCity coaches",7],
+  "PKP Intercity":["#1b4f9c","#e87722","ED250 Pendolino / EU07",7],
+  "České dráhy":["#1b4f9c","#c8102e","Railjet / Pendolino",7],
+  "MÁV":["#0b6e4f","#ffffff","Flirt / IC coaches",6],
+  "CFR Călători":["#1b4f9c","#ffd200","Class 47 + coaches",6],
+  "HŽ Putnički":["#1b4f9c","#c8102e","HŽ 7022 / coaches",4],
+  "Hellenic Train":["#1b4f9c","#ffffff","Class 220 DMU",4],
+  "Ukrzaliznytsia":["#0057b7","#ffd700","Hyundai Rotem IC+",9],
+  "TCDD":["#c8102e","#ffffff","HT65000 YHT",6],
+  "RZD":["#c8102e","#9aa0a6","Sapsan / Lastochka",10],
+  "Amtrak":["#d7dde5","#003da5","Acela / Amfleet / Superliner",8],
+  "VIA Rail":["#f2b705","#003da5","LRC / Renaissance",6],
+  "JR Central":["#ffffff","#1b4f9c","Shinkansen N700S",16],
+  "JR East":["#ffffff","#00a651","Shinkansen E5/E7",12],
+  "JR West":["#ffffff","#1b4f9c","Shinkansen N700",16],
+  "JR Kyushu":["#c8102e","#ffffff","Shinkansen N700 / 885",8],
+  "JR Hokkaido":["#7ac74f","#ffffff","H5 Shinkansen / KiHa 261",8],
+  "China Railway":["#ffffff","#1b4f9c","CR400AF Fuxing",16],
+  "Indian Railways":["#c8102e","#1b4f9c","Vande Bharat / LHB coaches",16],
+  "Korail":["#1b4f9c","#c8102e","KTX-Sancheon",10],
+  "THSR":["#e87722","#ffffff","THSR 700T",12],
+  "KTMB":["#1b4f9c","#ffd200","ETS Class 93",6],
+  "KAI":["#e87722","#1b4f9c","CC206 + stainless coaches",9],
+  "SRT":["#8c0f2e","#ffffff","SRT Prestige coaches",12],
+  "DSV Vietnam":["#0b6e4f","#ffd200","D19E + coaches",10],
+  "Pakistan Railways":["#0b6e4f","#ffffff","GEU40 + coaches",12],
+  "ONCF":["#c8102e","#0b6e4f","Al Boraq TGV Duplex",8],
+  "Egyptian National Railways":["#0b6e4f","#ffd200","Talgo / Spanish coaches",10],
+  "Kenya Railways":["#c8102e","#000000","SGR DF11G + coaches",10],
+  "Transnet":["#1b4f9c","#ffffff","Class 20E + wagons",20],
+  "NSW TrainLink":["#e87722","#1b2a4a","XPT / Endeavour",7],
+  "V/Line":["#6a1b9a","#ffffff","VLocity",6],
+  "Queensland Rail":["#c8102e","#ffd200","Tilt Train / IMU",6],
+  "KiwiRail":["#1b2a4a","#c8102e","DFB + AK coaches",6],
+  "Trenes Argentinos":["#74acdf","#ffffff","CSR SDD7 + coaches",8],
+  "EFE":["#c8102e","#1b4f9c","SFB-500 / UT440",5]
+};
+function hashColor(s){ let h=0; for(const ch of s) h=(h*31+ch.charCodeAt(0))%360; return "hsl("+h+",65%,55%)"; }
+function resolveStock(t){
+  const s=OPERATOR_STYLE[t.operator];
+  if(s) return {body:s[0],accent:s[1],stock:s[2],cars:t.type==="freight"?Math.max(s[3],14):s[3],
+                 carType:t.type==="freight"?"wagon":"coach"};
+  return {body:hashColor(t.operator),accent:"#ffffff",
+          stock:t.type==="freight"?"Road locomotives + freight wagons (procedural)":"Mainline consist (procedural fallback)",
+          cars:t.type==="freight"?16:6, carType:t.type==="freight"?"wagon":"coach"};
+}
+
+/* ---------- Corridor dataset ----------
+   C(country, operator, service, class, headwayMin, speedKmh, type, stops, electrified)
+   stops = [[name,lat,lon],...] real cities/stations, simplified geometry
+   over the real OpenRailwayMap lines. Headway/speed are typical service
+   patterns used to generate the schedule-estimated trains. */
+const CORRIDORS=[]; let corridorSeq=0;
+function C(country,operator,service,cls,headway,speed,type,stops,electrified=true){
+  const c={id:"c"+(corridorSeq++),country,region:REGION_OF(country),operator,service,cls,headway,speed,type,
+    electrified, stops:stops.map(s=>s[0]), points:stops.map(s=>[s[1],s[2]]),
+    name:stops[0][0].split(" (")[0]+" – "+stops[stops.length-1][0].split(" (")[0]};
+  CORRIDORS.push(c); return c;
+}
+
+/* ===== ITALY — dense, whole country (Trenitalia + Italo + regional + freight) ===== */
+const IT_HS_TORINO_MILANO=[["Torino Porta Nuova",45.062,7.678],["Novara",45.453,8.619],["Milano Centrale",45.486,9.205]];
+const IT_HS_MILANO_VENEZIA=[["Milano Centrale",45.486,9.205],["Brescia",45.532,10.212],["Verona Porta Nuova",45.429,10.982],["Padova",45.417,11.880],["Venezia Mestre",45.483,12.232],["Venezia Santa Lucia",45.441,12.321]];
+const IT_HS_MILANO_BOLOGNA=[["Milano Centrale",45.486,9.205],["Piacenza",45.052,9.703],["Parma",44.802,10.327],["Reggio Emilia AV",44.724,10.652],["Bologna Centrale",44.505,11.342]];
+const IT_HS_BOLOGNA_FIRENZE=[["Bologna Centrale",44.505,11.342],["Firenze Santa Maria Novella",43.776,11.248]];
+const IT_HS_FIRENZE_ROMA=[["Firenze Santa Maria Novella",43.776,11.248],["Arezzo",43.461,11.878],["Orvieto",42.725,12.106],["Roma Termini",41.901,12.502]];
+const IT_HS_ROMA_NAPOLI=[["Roma Termini",41.901,12.502],["Frosinone",41.626,13.337],["Caserta",41.063,14.330],["Napoli Centrale",40.852,14.272]];
+const IT_HS_NAPOLI_SALERNO=[["Napoli Centrale",40.852,14.272],["Salerno",40.679,14.773]];
+const IT_MILANO_GENOVA=[["Milano Centrale",45.486,9.205],["Pavia",45.186,9.148],["Alessandria",44.913,8.604],["Genova Piazza Principe",44.417,8.920]];
+const IT_TORINO_GENOVA=[["Torino Porta Nuova",45.062,7.678],["Asti",44.900,8.207],["Alessandria",44.913,8.604],["Genova Piazza Principe",44.417,8.920]];
+const IT_ADRIATICA_N=[["Bologna Centrale",44.505,11.342],["Ravenna",44.419,12.207],["Rimini",44.064,12.574],["Ancona",43.607,13.499]];
+const IT_ADRIATICA_C=[["Ancona",43.607,13.499],["Pescara Centrale",42.468,14.208],["Termoli",42.001,14.999],["Foggia",41.462,15.544],["Bari Centrale",41.117,16.870]];
+const IT_BARI_LECCE=[["Bari Centrale",41.117,16.870],["Brindisi",40.632,17.936],["Lecce",40.345,18.164]];
+const IT_NAPOLI_BARI=[["Napoli Centrale",40.852,14.272],["Caserta",41.063,14.330],["Benevento",41.124,14.772],["Foggia",41.462,15.544],["Barletta",41.320,16.290],["Bari Centrale",41.117,16.870]];
+const IT_ROMA_ANCONA=[["Roma Termini",41.901,12.502],["Foligno",42.951,12.701],["Ancona",43.607,13.499]];
+const IT_ROMA_PESCARA=[["Roma Termini",41.901,12.502],["Avezzano",42.032,13.426],["Sulmona",42.049,13.922],["Pescara Centrale",42.468,14.208]];
+const IT_BRENNERO=[["Verona Porta Nuova",45.429,10.982],["Trento",46.072,11.119],["Bolzano",46.497,11.359],["Brennero",47.010,11.506]];
+const IT_VENEZIA_TRIESTE=[["Venezia Santa Lucia",45.441,12.321],["Treviso Centrale",45.660,12.245],["Udine",46.056,13.246],["Trieste Centrale",45.657,13.772]];
+const IT_TIRRENICA_N=[["Genova Piazza Principe",44.417,8.920],["La Spezia Centrale",44.111,9.812],["Pisa Centrale",43.708,10.398],["Livorno Centrale",43.548,10.304],["Grosseto",42.762,11.107],["Roma Termini",41.901,12.502]];
+const IT_TIRRENICA_S=[["Salerno",40.679,14.773],["Paola",39.359,16.042],["Lamezia Terme Centrale",38.925,16.255],["Reggio Calabria Centrale",38.103,15.632]];
+const IT_ROMA_NAPOLI_REG=[["Roma Termini",41.901,12.502],["Latina",41.472,12.903],["Formia-Gaeta",41.258,13.604],["Napoli Centrale",40.852,14.272]];
+const IT_ROMA_CASSINO=[["Roma Termini",41.901,12.502],["Frosinone",41.626,13.337],["Cassino",41.487,13.826],["Caserta",41.063,14.330],["Napoli Centrale",40.852,14.272]];
+const IT_SICILIA_E=[["Messina Centrale",38.193,15.556],["Taormina-Giardini",37.852,15.281],["Catania Centrale",37.507,15.100],["Siracusa",37.063,15.279]];
+const IT_SICILIA_W=[["Palermo Centrale",38.110,13.367],["Cefalù",38.036,14.022],["Messina Centrale",38.193,15.556]];
+const IT_SARDEGNA=[["Cagliari",39.216,9.109],["Oristano",39.901,8.581],["Sassari",40.729,8.561]];
+C("IT","Trenitalia","Frecciarossa","highspeed",20,260,"passenger",IT_HS_TORINO_MILANO);
+C("IT","Italo","Italo AV","highspeed",30,260,"passenger",IT_HS_TORINO_MILANO);
+C("IT","Trenitalia","Frecciarossa","highspeed",25,240,"passenger",IT_HS_MILANO_VENEZIA);
+C("IT","Italo","Italo AV","highspeed",40,240,"passenger",IT_HS_MILANO_VENEZIA);
+C("IT","Trenitalia","Frecciarossa","highspeed",15,280,"passenger",IT_HS_MILANO_BOLOGNA);
+C("IT","Italo","Italo AV","highspeed",25,280,"passenger",IT_HS_MILANO_BOLOGNA);
+C("IT","Trenitalia","Frecciarossa","highspeed",15,280,"passenger",IT_HS_BOLOGNA_FIRENZE);
+C("IT","Italo","Italo AV","highspeed",25,280,"passenger",IT_HS_BOLOGNA_FIRENZE);
+C("IT","Trenitalia","Frecciarossa","highspeed",15,270,"passenger",IT_HS_FIRENZE_ROMA);
+C("IT","Italo","Italo AV","highspeed",25,270,"passenger",IT_HS_FIRENZE_ROMA);
+C("IT","Trenitalia","Frecciarossa","highspeed",15,280,"passenger",IT_HS_ROMA_NAPOLI);
+C("IT","Italo","Italo AV","highspeed",25,280,"passenger",IT_HS_ROMA_NAPOLI);
+C("IT","Trenitalia","Frecciarossa","highspeed",30,220,"passenger",IT_HS_NAPOLI_SALERNO);
+C("IT","Trenitalia","Intercity","mainline",60,160,"passenger",IT_MILANO_GENOVA);
+C("IT","Trenitalia","Regionale Veloce","mainline",45,140,"passenger",IT_MILANO_GENOVA);
+C("IT","Trenitalia","Intercity","mainline",60,150,"passenger",IT_TORINO_GENOVA);
+C("IT","Trenitalia","Frecciargento","highspeed",60,220,"passenger",IT_ADRIATICA_N);
+C("IT","Trenitalia","Intercity","mainline",90,150,"passenger",IT_ADRIATICA_C);
+C("IT","Trenitalia","Frecciargento","highspeed",90,200,"passenger",IT_ADRIATICA_C);
+C("IT","Trenitalia","Regionale","mainline",45,130,"passenger",IT_BARI_LECCE);
+C("IT","Trenitalia","Intercity","mainline",90,140,"passenger",IT_NAPOLI_BARI);
+C("IT","Trenitalia","Regionale Veloce","mainline",60,130,"passenger",IT_ROMA_ANCONA);
+C("IT","Trenitalia","Regionale","mainline",90,110,"passenger",IT_ROMA_PESCARA,false);
+C("IT","Trenitalia","Frecciargento","highspeed",60,180,"passenger",IT_BRENNERO);
+C("IT","ÖBB","Railjet","mainline",120,160,"passenger",[["Verona Porta Nuova",45.429,10.982],["Trento",46.072,11.119],["Bolzano",46.497,11.359],["Innsbruck Hbf",47.263,11.401],["Salzburg Hbf",47.813,13.046],["Wien Hbf",48.185,16.377]]);
+C("IT","Trenitalia","Regionale Veloce","mainline",45,140,"passenger",IT_VENEZIA_TRIESTE);
+C("IT","Trenitalia","Intercity","mainline",60,160,"passenger",IT_TIRRENICA_N);
+C("IT","Trenitalia","Regionale Veloce","mainline",45,140,"passenger",IT_TIRRENICA_N);
+C("IT","Trenitalia","Intercity","mainline",90,150,"passenger",IT_TIRRENICA_S);
+C("IT","Trenitalia","Regionale Veloce","mainline",30,140,"passenger",IT_ROMA_NAPOLI_REG);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",IT_ROMA_CASSINO);
+C("IT","Trenitalia","Intercity","mainline",90,130,"passenger",IT_SICILIA_E);
+C("IT","Trenitalia","Regionale","mainline",60,120,"passenger",IT_SICILIA_E);
+C("IT","Trenitalia","Regionale Veloce","mainline",60,130,"passenger",IT_SICILIA_W);
+C("IT","Trenitalia","Regionale","mainline",90,110,"passenger",[["Palermo Centrale",38.110,13.367],["Agrigento Centrale",37.312,13.578]]);
+C("IT","Trenitalia","Regionale","mainline",90,110,"passenger",[["Catania Centrale",37.507,15.100],["Enna",37.566,14.274],["Palermo Centrale",38.110,13.367]]);
+C("IT","Trenitalia","Regionale","mainline",60,110,"passenger",IT_SARDEGNA,false);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Cagliari",39.216,9.109],["Oristano",39.901,8.581],["Olbia",40.921,9.499]],false);
+/* Italy regional / mainline mesh */
+C("IT","Trenitalia","Regionale Veloce","mainline",30,140,"passenger",[["Milano Centrale",45.486,9.205],["Novara",45.453,8.619],["Torino Porta Nuova",45.062,7.678]]);
+C("IT","Trenitalia","Regionale","mainline",30,120,"passenger",[["Milano Centrale",45.486,9.205],["Monza",45.584,9.273],["Como San Giovanni",45.809,9.073],["Chiasso",45.832,9.030]]);
+C("IT","Trenitalia","Regionale","mainline",30,120,"passenger",[["Milano Centrale",45.486,9.205],["Saronno",45.628,9.032],["Varese",45.817,8.825]]);
+C("IT","Trenitalia","Regionale","mainline",30,130,"passenger",[["Milano Centrale",45.486,9.205],["Treviglio",45.524,9.590],["Bergamo",45.690,9.675]]);
+C("IT","Trenitalia","Regionale Veloce","mainline",30,150,"passenger",[["Milano Centrale",45.486,9.205],["Brescia",45.532,10.212],["Verona Porta Nuova",45.429,10.982]]);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Milano Centrale",45.486,9.205],["Cremona",45.133,10.014],["Mantova",45.145,10.783]]);
+C("IT","Trenitalia","Regionale","mainline",45,130,"passenger",[["Milano Centrale",45.486,9.205],["Lodi",45.310,9.503],["Piacenza",45.052,9.703],["Parma",44.802,10.327]]);
+C("IT","Trenitalia","Regionale","mainline",30,130,"passenger",[["Milano Centrale",45.486,9.205],["Domodossola",46.115,8.291]]);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Torino Porta Nuova",45.062,7.678],["Ivrea",45.461,7.878],["Aosta",45.737,7.319]],false);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Torino Porta Nuova",45.062,7.678],["Cuneo",44.384,7.537]]);
+C("IT","Trenitalia","Regionale","mainline",30,120,"passenger",[["Torino Porta Nuova",45.062,7.678],["Susa",45.138,7.049],["Bardonecchia",45.078,6.703]]);
+C("IT","Trenitalia","Regionale Veloce","mainline",30,140,"passenger",[["Bologna Centrale",44.505,11.342],["Modena",44.653,10.929],["Parma",44.802,10.327],["Piacenza",45.052,9.703]]);
+C("IT","Trenitalia","Regionale","mainline",30,130,"passenger",[["Bologna Centrale",44.505,11.342],["Ferrara",44.842,11.603],["Padova",45.417,11.880],["Venezia Santa Lucia",45.441,12.321]]);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Bologna Centrale",44.505,11.342],["Faenza",44.292,11.882],["Ravenna",44.419,12.207],["Rimini",44.064,12.574]]);
+C("IT","Trenitalia","Regionale","mainline",30,130,"passenger",[["Firenze Santa Maria Novella",43.776,11.248],["Prato Centrale",43.882,11.112],["Pistoia",43.933,10.908],["Lucca",43.841,10.506],["Pisa Centrale",43.708,10.398]]);
+C("IT","Trenitalia","Regionale Veloce","mainline",30,140,"passenger",[["Firenze Santa Maria Novella",43.776,11.248],["Empoli",43.719,10.945],["Pisa Centrale",43.708,10.398],["Livorno Centrale",43.548,10.304]]);
+C("IT","Trenitalia","Regionale","mainline",45,110,"passenger",[["Firenze Santa Maria Novella",43.776,11.248],["Siena",43.331,11.324]],false);
+C("IT","Trenitalia","Regionale","mainline",60,110,"passenger",[["Siena",43.331,11.324],["Grosseto",42.762,11.107]],false);
+C("IT","Trenitalia","Regionale","mainline",30,130,"passenger",[["Genova Piazza Principe",44.417,8.920],["Savona",44.298,8.478],["Ventimiglia",43.791,7.608]]);
+C("IT","Trenitalia","Regionale","mainline",30,120,"passenger",[["Genova Piazza Principe",44.417,8.920],["Chiavari",44.315,9.324],["La Spezia Centrale",44.111,9.812]]);
+C("IT","Trenitalia","Regionale","mainline",30,120,"passenger",[["Roma Termini",41.901,12.502],["Tivoli",41.951,12.796],["Avezzano",42.032,13.426]],false);
+C("IT","Trenitalia","Regionale","mainline",30,120,"passenger",[["Roma Termini",41.901,12.502],["Viterbo Porta Fiorentina",42.425,12.104]],false);
+C("IT","Trenitalia","Regionale","mainline",30,130,"passenger",[["Roma Termini",41.901,12.502],["Civitavecchia",42.092,11.789],["Grosseto",42.762,11.107]]);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Roma Termini",41.901,12.502],["Perugia",43.096,12.376],["Foligno",42.951,12.701]],false);
+C("IT","Trenitalia","Regionale","mainline",30,120,"passenger",[["Napoli Centrale",40.852,14.272],["Salerno",40.679,14.773],["Battipaglia",40.606,14.982]]);
+C("IT","Trenitalia","Regionale","mainline",60,110,"passenger",[["Salerno",40.679,14.773],["Potenza Centrale",40.632,15.804],["Taranto",40.470,17.233]]);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Bari Centrale",41.117,16.870],["Taranto",40.470,17.233]]);
+C("IT","Trenitalia","Regionale","mainline",60,110,"passenger",[["Taranto",40.470,17.233],["Crotone",39.081,17.127],["Catanzaro Lido",38.822,16.611],["Reggio Calabria Centrale",38.103,15.632]]);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Venezia Santa Lucia",45.441,12.321],["Padova",45.417,11.880],["Vicenza",45.547,11.540],["Verona Porta Nuova",45.429,10.982]]);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Verona Porta Nuova",45.429,10.982],["Mantova",45.145,10.783],["Modena",44.653,10.929],["Bologna Centrale",44.505,11.342]]);
+C("IT","Trenitalia","Regionale","mainline",45,110,"passenger",[["Ancona",43.607,13.499],["Foligno",42.951,12.701],["Perugia",43.096,12.376]],false);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Pescara Centrale",42.468,14.208],["Chieti",42.359,14.160],["Sulmona",42.049,13.922]],false);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Foggia",41.462,15.544],["Manfredonia",41.630,15.917]],false);
+C("IT","Trenitalia","Regionale","mainline",45,120,"passenger",[["Lecce",40.345,18.164],["Taranto",40.470,17.233]]);
+C("IT","Trenitalia","Regionale","mainline",45,110,"passenger",[["Reggio Calabria Centrale",38.103,15.632],["Lamezia Terme Centrale",38.925,16.255],["Catanzaro Lido",38.822,16.611]]);
+C("IT","Trenitalia","Regionale","mainline",60,110,"passenger",[["Messina Centrale",38.193,15.556],["Palermo Centrale",38.110,13.367]]);
+C("IT","Trenitalia","Intercity Notte","mainline",720,130,"passenger",[["Milano Centrale",45.486,9.205],["Bologna Centrale",44.505,11.342],["Roma Termini",41.901,12.502],["Napoli Centrale",40.852,14.272],["Reggio Calabria Centrale",38.103,15.632],["Messina Centrale",38.193,15.556],["Palermo Centrale",38.110,13.367]]);
+C("IT","Trenitalia","Intercity Notte","mainline",720,130,"passenger",[["Torino Porta Nuova",45.062,7.678],["Milano Centrale",45.486,9.205],["Venezia Santa Lucia",45.441,12.321],["Trieste Centrale",45.657,13.772]]);
+/* Italy freight */
+C("IT","Mercitalia Rail","Intermodal","freight",240,100,"freight",IT_HS_MILANO_BOLOGNA);
+C("IT","Mercitalia Rail","Intermodal","freight",300,100,"freight",IT_HS_TORINO_MILANO);
+C("IT","Mercitalia Rail","Container","freight",240,100,"freight",IT_MILANO_GENOVA);
+C("IT","Mercitalia Rail","Intermodal","freight",240,95,"freight",IT_BRENNERO);
+C("IT","Mercitalia Rail","Intermodal","freight",360,95,"freight",[["Bari Centrale",41.117,16.870],["Foggia",41.462,15.544],["Pescara Centrale",42.468,14.208],["Ancona",43.607,13.499],["Bologna Centrale",44.505,11.342]]);
+C("IT","Mercitalia Rail","Steel / bulk","freight",360,90,"freight",[["Taranto",40.470,17.233],["Bari Centrale",41.117,16.870],["Foggia",41.462,15.544],["Napoli Centrale",40.852,14.272]]);
+C("IT","Mercitalia Rail","Intermodal","freight",300,100,"freight",[["Trieste Centrale",45.657,13.772],["Udine",46.056,13.246],["Venezia Mestre",45.483,12.232],["Verona Porta Nuova",45.429,10.982],["Milano Centrale",45.486,9.205]]);
+C("IT","Mercitalia Rail","Container","freight",360,95,"freight",[["Livorno Centrale",43.548,10.304],["Pisa Centrale",43.708,10.398],["Firenze Santa Maria Novella",43.776,11.248],["Bologna Centrale",44.505,11.342]]);
+C("IT","Mercitalia Rail","Intermodal","freight",300,100,"freight",[["Domodossola",46.115,8.291],["Novara",45.453,8.619],["Milano Centrale",45.486,9.205]]);
+C("IT","Mercitalia Rail","Intermodal","freight",480,90,"freight",[["Napoli Centrale",40.852,14.272],["Roma Termini",41.901,12.502],["Firenze Santa Maria Novella",43.776,11.248],["Bologna Centrale",44.505,11.342],["Milano Centrale",45.486,9.205]]);
+/* Italy private / concessionary operators — SCHEDULED (EST.): none of
+   these publish a browser/Worker-reachable live feed today (Italo and
+   FSE/EAV/ARST etc. are absent from ViaggiaTreno). Heavy rail only:
+   metro/tram sections excluded. Trenord + Trenitalia TPER + OBB DO
+   appear live via ViaggiaTreno codiceCliente when the Worker is on. */
+C("IT","Trenord","RegioExpress","mainline",30,140,"passenger",[["Milano Centrale",45.486,9.205],["Monza",45.584,9.273],["Lecco",45.856,9.393],["Sondrio",46.169,9.871],["Tirano",46.216,10.170]]);
+C("IT","Trenord","Regionale","mainline",30,120,"passenger",[["Milano Cadorna",45.468,9.177],["Saronno",45.628,9.032],["Como Camerlata",45.799,9.075]]);
+C("IT","Trenord","Regionale","mainline",30,120,"passenger",[["Milano Cadorna",45.468,9.177],["Saronno",45.628,9.032],["Varese",45.817,8.825],["Laveno-Mombello",45.907,8.613]]);
+C("IT","Trenord","Malpensa Express","mainline",30,130,"passenger",[["Milano Centrale",45.486,9.205],["Saronno",45.628,9.032],["Malpensa Aeroporto",45.630,8.723]]);
+C("IT","Trenord","Regionale","mainline",30,130,"passenger",[["Milano Porta Garibaldi",45.484,9.188],["Bergamo",45.690,9.675],["Brescia",45.532,10.212]]);
+C("IT","Trenitalia TPER","Regionale","mainline",30,130,"passenger",[["Bologna Centrale",44.505,11.342],["Ferrara",44.842,11.603],["Poggio Rusco",44.977,11.124],["Verona Porta Nuova",45.429,10.982]],false);
+C("IT","Trenitalia TPER","Regionale","mainline",45,120,"passenger",[["Parma",44.802,10.327],["Suzzara",44.978,10.745],["Mantova",45.145,10.783]],false);
+C("IT","Trenitalia TPER","Regionale","mainline",45,110,"passenger",[["Reggio Emilia",44.701,10.639],["Ciano d'Enza",44.575,10.412]],false);
+C("IT","Ferrovie del Sud Est","Regionale","mainline",45,100,"passenger",[["Bari Centrale",41.117,16.870],["Putignano",40.852,17.120],["Martina Franca",40.700,17.338]],false);
+C("IT","Ferrovie del Sud Est","Regionale","mainline",45,100,"passenger",[["Lecce",40.345,18.164],["Maglie",40.120,18.300],["Otranto",40.147,18.491]],false);
+C("IT","Ferrovie del Sud Est","Regionale","mainline",60,95,"passenger",[["Novoli",40.376,18.045],["Gallipoli",40.056,17.992],["Gagliano Leuca",39.845,18.358]],false);
+C("IT","EAV","Circumvesuviana","mainline",20,80,"passenger",[["Napoli Porta Nolana",40.848,14.266],["Torre Annunziata",40.755,14.445],["Sorrento",40.626,14.377]]);
+C("IT","EAV","Circumvesuviana","mainline",30,80,"passenger",[["Napoli Porta Nolana",40.848,14.266],["Pomigliano d'Arco",40.917,14.386],["Baiano",40.947,14.610]]);
+C("IT","EAV","Regionale","mainline",45,90,"passenger",[["Napoli Centrale",40.852,14.272],["Cancello",41.026,14.402],["Benevento",41.124,14.772]],false);
+C("IT","GTT","Torino-Ceres","mainline",30,100,"passenger",[["Torino Porta Susa",45.073,7.664],["Venaria Reale",45.135,7.633],["Ciriè",45.182,7.598],["Ceres",45.318,7.236]]);
+C("IT","SAD","Val Venosta","mainline",60,90,"passenger",[["Merano",46.670,11.164],["Silandro",46.628,10.770],["Malles",46.687,10.546]],false);
+C("IT","Sistemi Territoriali","Regionale","mainline",60,100,"passenger",[["Padova",45.417,11.880],["Piove di Sacco",45.296,12.040],["Adria",45.052,12.059]],false);
+C("IT","La Ferroviaria Italiana","Regionale","mainline",60,95,"passenger",[["Arezzo",43.461,11.878],["Sinalunga",43.214,11.739]],false);
+C("IT","Umbria Mobilita","FCU","mainline",60,90,"passenger",[["Sansepolcro",43.571,12.141],["Citta di Castello",43.457,12.241],["Perugia Ponte San Giovanni",43.089,12.438],["Terni",42.563,12.660]],false);
+C("IT","ATAC Ferrovie","Roma-Lido","mainline",15,80,"passenger",[["Roma Porta San Paolo",41.876,12.482],["Acilia",41.777,12.365],["Cristoforo Colombo",41.727,12.291]]);
+C("IT","ATAC Ferrovie","Roma-Viterbo","mainline",30,90,"passenger",[["Roma Flaminio",41.912,12.475],["Saxa Rubra",41.980,12.490],["Civita Castellana",42.295,12.420],["Viterbo",42.425,12.104]]);
+C("IT","Ferrovie della Calabria","Regionale","mainline",60,70,"passenger",[["Cosenza",39.309,16.253],["Rogliano",39.180,16.320],["Catanzaro Lido",38.822,16.611]],false);
+C("IT","ARST","Regionale","mainline",60,75,"passenger",[["Cagliari",39.216,9.109],["Monserrato",39.257,9.143],["Mandas",39.652,9.127]],false);
+C("IT","ARST","Regionale","mainline",90,70,"passenger",[["Sassari",40.729,8.561],["Alghero",40.558,8.315]],false);
+C("IT","Trentino Trasporti","Valsugana","mainline",60,95,"passenger",[["Trento",46.072,11.119],["Pergine Valsugana",46.063,11.242],["Borgo Valsugana",46.052,11.456],["Bassano del Grappa",45.765,11.736]],false);
+/* Italy private freight (scheduled patterns; freight has no public live feed) */
+C("IT","Rail Traction Company","Intermodal","freight",300,95,"freight",IT_BRENNERO);
+C("IT","Captrain Italia","Intermodal","freight",360,95,"freight",[["Milano Smistamento",45.475,9.245],["Piacenza",45.052,9.703],["Bologna Interporto",44.607,11.405]]);
+C("IT","DB Cargo Italia","Intermodal","freight",300,95,"freight",[["Verona Porta Nuova",45.429,10.982],["Trento",46.072,11.119],["Bolzano",46.497,11.359],["Brennero",47.010,11.506]]);
+C("IT","Oceanogate","Container","freight",300,90,"freight",[["La Spezia Centrale",44.111,9.812],["Parma",44.802,10.327],["Milano Smistamento",45.475,9.245]]);
+C("IT","InRail","Intermodal","freight",360,90,"freight",[["Trieste Centrale",45.657,13.772],["Udine",46.056,13.246],["Tarvisio",46.505,13.607]]);
+C("IT","Hupac","Intermodal","freight",300,95,"freight",[["Milano Smistamento",45.475,9.245],["Domodossola",46.115,8.291]]);
+
+/* ===== EUROPE (outside Italy) ===== */
+C("FR","SNCF","TGV inOui","highspeed",20,300,"passenger",[["Paris Gare de Lyon",48.844,2.374],["Le Creusot TGV",46.780,4.495],["Lyon Saint-Exupéry TGV",45.721,5.076],["Lyon Part-Dieu",45.760,4.859]]);
+C("FR","SNCF","TGV inOui","highspeed",30,300,"passenger",[["Paris Gare de Lyon",48.844,2.374],["Lyon Saint-Exupéry TGV",45.721,5.076],["Avignon TGV",43.921,4.786],["Marseille Saint-Charles",43.303,5.380]]);
+C("FR","SNCF","TGV inOui","highspeed",30,300,"passenger",[["Paris Montparnasse",48.841,2.321],["Tours",47.389,0.693],["Poitiers",46.582,0.333],["Bordeaux Saint-Jean",44.826,-0.556]]);
+C("FR","SNCF","TGV inOui","highspeed",45,290,"passenger",[["Paris Montparnasse",48.841,2.321],["Le Mans",48.001,0.192],["Angers Saint-Laud",47.465,-0.556],["Nantes",47.217,-1.542]]);
+C("FR","SNCF","TGV inOui","highspeed",30,300,"passenger",[["Paris Gare du Nord",48.880,2.355],["Lille Europe",50.639,3.075]]);
+C("FR","SNCF","TGV inOui","highspeed",45,300,"passenger",[["Paris Gare de l'Est",48.877,2.359],["Champagne-Ardenne TGV",49.216,4.140],["Lorraine TGV",48.947,6.169],["Strasbourg",48.585,7.734]]);
+C("FR","SNCF","TGV inOui","highspeed",60,280,"passenger",[["Paris Gare de l'Est",48.877,2.359],["Nancy",48.689,6.174]]);
+C("FR","SNCF","Intercités","mainline",60,170,"passenger",[["Paris Gare de Lyon",48.844,2.374],["Dijon",47.323,5.027],["Besançon Viotte",47.247,6.022],["Belfort",47.633,6.864]]);
+C("FR","SNCF","Intercités","mainline",60,170,"passenger",[["Bordeaux Saint-Jean",44.826,-0.556],["Agen",44.205,0.624],["Toulouse Matabiau",43.611,1.454]]);
+C("FR","SNCF","Intercités","mainline",45,170,"passenger",[["Toulouse Matabiau",43.611,1.454],["Montpellier Saint-Roch",43.604,3.881],["Marseille Saint-Charles",43.303,5.380]]);
+C("FR","SNCF","Intercités","mainline",90,160,"passenger",[["Paris Gare de Lyon",48.844,2.374],["Clermont-Ferrand",45.779,3.100]]);
+C("FR","SNCF","TER","mainline",45,150,"passenger",[["Paris Saint-Lazare",48.876,2.325],["Rouen Rive Droite",49.449,1.094],["Le Havre",49.493,0.124]]);
+C("FR","SNCF","TER","mainline",45,160,"passenger",[["Lyon Part-Dieu",45.760,4.859],["Saint-Étienne Châteaucreux",45.444,4.399]]);
+C("FR","SNCF","TER","mainline",45,150,"passenger",[["Marseille Saint-Charles",43.303,5.380],["Toulon",43.128,5.930],["Nice Ville",43.704,7.262]]);
+C("FR","SNCF","TER","mainline",60,140,"passenger",[["Strasbourg",48.585,7.734],["Mulhouse",47.742,7.343],["Basel SBB",47.547,7.589]]);
+C("FR","SNCF","TER","mainline",60,150,"passenger",[["Nantes",47.217,-1.542],["Rennes",48.103,-1.672]]);
+C("FR","SNCF","Intercités de nuit","mainline",720,140,"passenger",[["Paris Austerlitz",48.842,2.366],["Toulouse Matabiau",43.611,1.454],["Perpignan",42.696,2.879]]);
+C("DE","Deutsche Bahn","ICE","highspeed",30,250,"passenger",[["Berlin Hbf",52.525,13.369],["Leipzig Hbf",51.345,12.382],["Erfurt Hbf",50.972,11.038],["Nürnberg Hbf",49.446,11.082],["München Hbf",48.140,11.558]]);
+C("DE","Deutsche Bahn","ICE","highspeed",30,230,"passenger",[["Berlin Hbf",52.525,13.369],["Hamburg Hbf",53.553,10.006]]);
+C("DE","Deutsche Bahn","ICE","highspeed",30,250,"passenger",[["Hamburg Hbf",53.553,10.006],["Hannover Hbf",52.377,9.742],["Göttingen",51.536,9.927],["Kassel-Wilhelmshöhe",51.313,9.447],["Frankfurt (Main) Hbf",50.107,8.663],["Mannheim Hbf",49.479,8.470],["Stuttgart Hbf",48.784,9.182],["München Hbf",48.140,11.558]]);
+C("DE","Deutsche Bahn","ICE","highspeed",20,280,"passenger",[["Köln Hbf",50.943,6.959],["Frankfurt Flughafen Fernbf",50.053,8.571],["Frankfurt (Main) Hbf",50.107,8.663]]);
+C("DE","Deutsche Bahn","ICE","highspeed",30,250,"passenger",[["Frankfurt (Main) Hbf",50.107,8.663],["Würzburg Hbf",49.801,9.936],["Nürnberg Hbf",49.446,11.082],["München Hbf",48.140,11.558]]);
+C("DE","Deutsche Bahn","ICE","highspeed",45,240,"passenger",[["Berlin Hbf",52.525,13.369],["Wolfsburg Hbf",52.429,10.789],["Hannover Hbf",52.377,9.742],["Dortmund Hbf",51.517,7.459],["Essen Hbf",51.451,7.014],["Düsseldorf Hbf",51.220,6.794],["Köln Hbf",50.943,6.959]]);
+C("DE","Deutsche Bahn","ICE","highspeed",45,220,"passenger",[["Hamburg Hbf",53.553,10.006],["Bremen Hbf",53.083,8.813],["Osnabrück Hbf",52.272,8.061],["Münster Hbf",51.957,7.635],["Dortmund Hbf",51.517,7.459],["Köln Hbf",50.943,6.959]]);
+C("DE","Deutsche Bahn","ICE","highspeed",45,230,"passenger",[["Stuttgart Hbf",48.784,9.182],["Ulm Hbf",48.399,9.982],["Augsburg Hbf",48.365,10.886],["München Hbf",48.140,11.558]]);
+C("DE","Deutsche Bahn","ICE","highspeed",45,240,"passenger",[["Frankfurt (Main) Hbf",50.107,8.663],["Erfurt Hbf",50.972,11.038],["Leipzig Hbf",51.345,12.382],["Berlin Hbf",52.525,13.369]]);
+C("DE","Deutsche Bahn","ICE","highspeed",45,230,"passenger",[["Dresden Hbf",51.040,13.732],["Leipzig Hbf",51.345,12.382],["Berlin Hbf",52.525,13.369]]);
+C("DE","Deutsche Bahn","IC","mainline",60,180,"passenger",[["Karlsruhe Hbf",48.994,8.402],["Freiburg Hbf",47.997,7.842],["Basel Bad Bf",47.567,7.605]]);
+C("DE","Deutsche Bahn","IC","mainline",60,190,"passenger",[["München Hbf",48.140,11.558],["Salzburg Hbf",47.813,13.046],["Wien Hbf",48.185,16.377]]);
+C("DE","Deutsche Bahn","RE","mainline",30,150,"passenger",[["München Hbf",48.140,11.558],["Ingolstadt Hbf",48.749,11.439],["Nürnberg Hbf",49.446,11.082]]);
+C("DE","DB Cargo","Intermodal","freight",240,100,"freight",[["Hamburg Hafen",53.530,9.970],["Hannover Hbf",52.377,9.742],["Kassel-Wilhelmshöhe",51.313,9.447],["Frankfurt (Main) Hbf",50.107,8.663],["Mannheim Hbf",49.479,8.470]]);
+C("DE","DB Cargo","Intermodal","freight",300,100,"freight",[["Duisburg Hbf",51.430,6.775],["Dortmund Hbf",51.517,7.459],["Hannover Hbf",52.377,9.742],["Berlin Hbf",52.525,13.369]]);
+C("ES","Renfe","AVE","highspeed",25,300,"passenger",[["Madrid Atocha",40.407,-3.692],["Zaragoza Delicias",41.658,-0.911],["Barcelona Sants",41.379,2.140]]);
+C("ES","Renfe","AVE","highspeed",30,300,"passenger",[["Madrid Chamartín",40.472,-3.682],["Valencia Joaquín Sorolla",39.460,-0.383]]);
+C("ES","Renfe","AVE","highspeed",30,300,"passenger",[["Madrid Atocha",40.407,-3.692],["Córdoba Central",37.889,-4.789],["Sevilla Santa Justa",37.392,-5.975]]);
+C("ES","Renfe","AVE","highspeed",45,300,"passenger",[["Madrid Atocha",40.407,-3.692],["Córdoba Central",37.889,-4.789],["Málaga María Zambrano",36.712,-4.432]]);
+C("ES","Renfe","AVE","highspeed",60,280,"passenger",[["Madrid Chamartín",40.472,-3.682],["Valladolid Campo Grande",41.641,-4.727],["León",42.592,-5.582]]);
+C("ES","Renfe","Euromed","highspeed",60,220,"passenger",[["Barcelona Sants",41.379,2.140],["Tarragona",41.104,1.240],["Valencia Joaquín Sorolla",39.460,-0.383],["Alicante Terminal",38.343,-0.494]]);
+C("ES","Renfe","AVE","highspeed",45,290,"passenger",[["Madrid Atocha",40.407,-3.692],["Alicante Terminal",38.343,-0.494]]);
+C("ES","Renfe","Media Distancia","mainline",60,160,"passenger",[["Sevilla Santa Justa",37.392,-5.975],["Jerez de la Frontera",36.695,-6.146],["Cádiz",36.529,-6.292]]);
+C("ES","Renfe","Alvia","mainline",90,200,"passenger",[["Madrid Chamartín",40.472,-3.682],["Burgos Rosa Manzano",42.371,-3.662],["Vitoria-Gasteiz",42.843,-2.673],["Bilbao Abando",43.261,-2.926]]);
+C("ES","Renfe","AVE","highspeed",45,290,"passenger",[["Barcelona Sants",41.379,2.140],["Girona",41.976,2.817],["Figueres Vilafant",42.264,2.941]]);
+C("PT","CP","Alfa Pendular","mainline",60,200,"passenger",[["Lisboa Santa Apolónia",38.714,-9.122],["Coimbra-B",40.224,-8.440],["Porto Campanhã",41.149,-8.585],["Braga",41.549,-8.434]]);
+C("PT","CP","Intercidades","mainline",90,160,"passenger",[["Lisboa Oriente",38.768,-9.099],["Faro",37.019,-7.941]]);
+C("GB","LNER","Azuma","mainline",30,200,"passenger",[["London King's Cross",51.530,-0.124],["York",53.958,-1.093],["Newcastle",54.968,-1.617],["Edinburgh Waverley",55.953,-3.189]]);
+C("GB","Avanti West Coast","Pendolino","mainline",30,200,"passenger",[["London Euston",51.528,-0.134],["Milton Keynes Central",52.034,-0.774],["Crewe",53.089,-2.432],["Preston",53.756,-2.707],["Carlisle",54.890,-2.934],["Glasgow Central",55.858,-4.258]]);
+C("GB","Avanti West Coast","Pendolino","mainline",20,200,"passenger",[["London Euston",51.528,-0.134],["Birmingham New Street",52.477,-1.900],["Manchester Piccadilly",53.477,-2.230]]);
+C("GB","LNER","Azuma","mainline",30,200,"passenger",[["London King's Cross",51.530,-0.124],["Peterborough",52.575,-0.250],["Doncaster",53.522,-1.139],["Leeds",53.795,-1.548]]);
+C("GB","Great Western Railway","IET","mainline",30,200,"passenger",[["London Paddington",51.515,-0.176],["Reading",51.459,-0.972],["Bristol Temple Meads",51.449,-2.581]]);
+C("GB","Great Western Railway","IET","mainline",45,200,"passenger",[["London Paddington",51.515,-0.176],["Swindon",51.565,-1.786],["Cardiff Central",51.476,-3.179],["Swansea",51.626,-3.941]]);
+C("GB","South Western Railway","Class 444","mainline",30,160,"passenger",[["London Waterloo",51.503,-0.113],["Woking",51.318,-0.557],["Southampton Central",50.908,-1.414],["Bournemouth",50.727,-1.864]]);
+C("GB","Greater Anglia","Class 745","mainline",30,160,"passenger",[["London Liverpool Street",51.518,-0.082],["Colchester",51.899,0.894],["Ipswich",52.055,1.144],["Norwich",52.627,1.306]]);
+C("GB","Great Western Railway","IET","mainline",60,180,"passenger",[["London Paddington",51.515,-0.176],["Exeter St Davids",50.729,-3.544],["Plymouth",50.378,-4.144]]);
+C("GB","TransPennine Express","Nova","mainline",30,160,"passenger",[["Manchester Piccadilly",53.477,-2.230],["Leeds",53.795,-1.548],["York",53.958,-1.093]]);
+C("GB","ScotRail","Class 385","mainline",15,160,"passenger",[["Edinburgh Waverley",55.953,-3.189],["Falkirk High",55.999,-3.800],["Glasgow Queen Street",55.862,-4.251]]);
+C("GB","ScotRail","Inter7City","mainline",60,160,"passenger",[["Edinburgh Waverley",55.953,-3.189],["Dundee",56.457,-2.979],["Aberdeen",57.143,-2.098]]);
+C("GB","Northern","Class 195","mainline",30,150,"passenger",[["Manchester Piccadilly",53.477,-2.230],["Liverpool Lime Street",53.408,-2.978]]);
+C("GB","CrossCountry","Voyager","mainline",60,180,"passenger",[["Birmingham New Street",52.477,-1.900],["Sheffield",53.378,-1.462],["Leeds",53.795,-1.548],["Newcastle",54.968,-1.617],["Edinburgh Waverley",55.953,-3.189]]);
+C("GB","Eurostar","Eurostar","highspeed",60,300,"passenger",[["London St Pancras",51.532,-0.126],["Lille Europe",50.639,3.075],["Paris Gare du Nord",48.880,2.355]]);
+C("GB","Eurostar","Eurostar","highspeed",90,300,"passenger",[["London St Pancras",51.532,-0.126],["Brussels Midi",50.836,4.337],["Amsterdam Centraal",52.379,4.900]]);
+C("IE","Iarnród Éireann","InterCity","mainline",60,160,"passenger",[["Dublin Heuston",53.346,-6.292],["Portlaoise",53.036,-7.300],["Cork Kent",51.902,-8.459]]);
+C("IE","Iarnród Éireann","Enterprise","mainline",120,145,"passenger",[["Dublin Connolly",53.351,-6.250],["Drogheda",53.718,-6.341],["Belfast Lanyon Place",54.612,-5.917]]);
+C("NL","NS","Intercity Direct","highspeed",15,200,"passenger",[["Amsterdam Centraal",52.379,4.900],["Schiphol Airport",52.309,4.762],["Rotterdam Centraal",51.925,4.469],["Breda",51.595,4.781]]);
+C("NL","NS","Intercity","mainline",15,160,"passenger",[["Amsterdam Centraal",52.379,4.900],["Utrecht Centraal",52.089,5.110],["Eindhoven Centraal",51.443,5.480]]);
+C("NL","NS","Intercity","mainline",30,150,"passenger",[["Amsterdam Centraal",52.379,4.900],["Amersfoort Centraal",52.153,5.374],["Zwolle",52.505,6.091],["Groningen",53.211,6.564]]);
+C("NL","NS","Intercity","mainline",30,150,"passenger",[["Rotterdam Centraal",51.925,4.469],["Utrecht Centraal",52.089,5.110],["Arnhem Centraal",51.985,5.899],["Nijmegen",51.843,5.853]]);
+C("BE","SNCB/NMBS","InterCity","mainline",15,160,"passenger",[["Brussels Midi",50.836,4.337],["Antwerp Central",51.217,4.421]]);
+C("BE","SNCB/NMBS","InterCity","mainline",30,160,"passenger",[["Brussels Midi",50.836,4.337],["Leuven",50.882,4.716],["Liège Guillemins",50.625,5.567]]);
+C("BE","SNCB/NMBS","InterCity","mainline",60,140,"passenger",[["Brussels Midi",50.836,4.337],["Namur",50.468,4.862],["Luxembourg",49.600,6.134]]);
+C("BE","SNCB/NMBS","InterCity","mainline",30,160,"passenger",[["Brussels Midi",50.836,4.337],["Ghent Sint-Pieters",51.036,3.711],["Bruges",51.197,3.217],["Ostend",51.229,2.925]]);
+C("CH","SBB CFF FFS","InterCity","mainline",30,200,"passenger",[["Zürich HB",47.378,8.540],["Bern",46.949,7.439],["Lausanne",46.517,6.629],["Genève",46.210,6.142]]);
+C("CH","SBB CFF FFS","InterCity","mainline",30,200,"passenger",[["Zürich HB",47.378,8.540],["Basel SBB",47.547,7.589]]);
+C("CH","SBB CFF FFS","EuroCity","mainline",60,200,"passenger",[["Zürich HB",47.378,8.540],["Arth-Goldau",47.049,8.548],["Lugano",46.005,8.947],["Milano Centrale",45.486,9.205]]);
+C("CH","SBB CFF FFS","InterCity","mainline",30,180,"passenger",[["Bern",46.949,7.439],["Interlaken Ost",46.690,7.869]]);
+C("CH","SBB CFF FFS","InterCity","mainline",30,180,"passenger",[["Zürich HB",47.378,8.540],["St. Gallen",47.423,9.370]]);
+C("AT","ÖBB","Railjet","mainline",30,230,"passenger",[["Wien Hbf",48.185,16.377],["St. Pölten Hbf",48.208,15.623],["Linz Hbf",48.290,14.292],["Salzburg Hbf",47.813,13.046]]);
+C("AT","ÖBB","Railjet","mainline",60,200,"passenger",[["Wien Hbf",48.185,16.377],["Graz Hbf",47.072,15.417]]);
+C("AT","ÖBB","Railjet","mainline",60,200,"passenger",[["Wien Hbf",48.185,16.377],["Bratislava hlavná stanica",48.159,17.106],["Budapest Keleti",47.500,19.084]]);
+C("AT","ÖBB","EuroCity","mainline",90,180,"passenger",[["Innsbruck Hbf",47.263,11.401],["Brennero",47.010,11.506],["Bolzano",46.497,11.359],["Verona Porta Nuova",45.429,10.982]]);
+C("DK","DSB","InterCityLyn","mainline",30,180,"passenger",[["København H",55.673,12.564],["Odense",55.402,10.387],["Aarhus H",56.150,10.204],["Aalborg",57.043,9.918]]);
+C("SE","SJ","X 2000","highspeed",45,200,"passenger",[["Stockholm Central",59.330,18.059],["Linköping C",58.417,15.625],["Göteborg Central",57.709,11.973]]);
+C("SE","SJ","X 2000","highspeed",45,200,"passenger",[["Stockholm Central",59.330,18.059],["Norrköping C",58.596,16.182],["Malmö Central",55.609,13.000],["København H",55.673,12.564]]);
+C("SE","SJ","InterCity","mainline",90,180,"passenger",[["Stockholm Central",59.330,18.059],["Uppsala C",59.858,17.646],["Gävle C",60.675,17.153],["Sundsvall C",62.386,17.307]]);
+C("NO","Vy","Regiontog","mainline",30,160,"passenger",[["Oslo S",59.911,10.752],["Drammen",59.744,10.204],["Tønsberg",59.266,10.412],["Kristiansand",58.147,7.988]]);
+C("NO","Vy","Fjerntog","mainline",180,140,"passenger",[["Oslo S",59.911,10.752],["Hønefoss",60.166,10.257],["Bergen",60.390,5.322]]);
+C("NO","SJ Norge","Fjerntog","mainline",240,140,"passenger",[["Oslo S",59.911,10.752],["Lillehammer",61.115,10.466],["Trondheim S",63.436,10.399]]);
+C("NO","Vy","Regiontog","mainline",60,160,"passenger",[["Oslo S",59.911,10.752],["Halden",59.120,11.388],["Göteborg Central",57.709,11.973]]);
+C("FI","VR","InterCity","mainline",45,200,"passenger",[["Helsinki",60.171,24.941],["Tampere",61.498,23.773],["Seinäjoki",62.793,22.843],["Oulu",65.012,25.480]]);
+C("FI","VR","InterCity","mainline",60,200,"passenger",[["Helsinki",60.171,24.941],["Turku Central",60.454,22.253]]);
+C("FI","VR","InterCity","mainline",90,180,"passenger",[["Helsinki",60.171,24.941],["Lahti",60.977,25.663],["Kouvola",60.867,26.704],["Joensuu",62.599,29.773]]);
+C("FI","VR","Pendolino","highspeed",120,220,"passenger",[["Helsinki",60.171,24.941],["Tampere",61.498,23.773],["Vaasa",63.096,21.616]]);
+C("PL","PKP Intercity","Pendolino","highspeed",60,200,"passenger",[["Warszawa Centralna",52.229,21.003],["Kraków Główny",50.065,19.947]]);
+C("PL","PKP Intercity","IC","mainline",60,160,"passenger",[["Warszawa Centralna",52.229,21.003],["Gdańsk Główny",54.356,18.644],["Gdynia Główna",54.520,18.531]]);
+C("PL","PKP Intercity","IC","mainline",60,160,"passenger",[["Warszawa Centralna",52.229,21.003],["Poznań Główny",52.402,16.911],["Berlin Hbf",52.525,13.369]]);
+C("PL","PKP Intercity","IC","mainline",90,160,"passenger",[["Kraków Główny",50.065,19.947],["Katowice",50.257,19.017],["Wrocław Główny",51.099,17.037]]);
+C("CZ","České dráhy","Railjet","mainline",60,200,"passenger",[["Praha hlavní nádraží",50.083,14.435],["Brno hlavní nádraží",49.190,16.612],["Wien Hbf",48.185,16.377]]);
+C("CZ","České dráhy","Pendolino","highspeed",60,200,"passenger",[["Praha hlavní nádraží",50.083,14.435],["Pardubice hlavní nádraží",50.032,15.758],["Ostrava hlavní nádraží",49.850,18.267]]);
+C("CZ","České dráhy","IC","mainline",60,160,"passenger",[["Praha hlavní nádraží",50.083,14.435],["Plzeň hlavní nádraží",49.743,13.389],["Cheb",50.074,12.374]]);
+C("SK","ZSSK","IC","mainline",60,160,"passenger",[["Bratislava hlavná stanica",48.159,17.106],["Žilina",49.226,18.743],["Košice",48.723,21.268]]);
+C("HU","MÁV","InterCity","mainline",60,160,"passenger",[["Budapest Keleti",47.500,19.084],["Debrecen",47.529,21.628],["Nyíregyháza",47.949,21.710]]);
+C("HU","MÁV","InterCity","mainline",60,160,"passenger",[["Budapest Déli",47.500,18.960],["Székesfehérvár",47.182,18.423],["Balatonfüred",46.954,17.892]]);
+C("HU","MÁV","EuroCity","mainline",90,160,"passenger",[["Budapest Keleti",47.500,19.084],["Győr",47.682,17.635],["Wien Hbf",48.185,16.377]]);
+C("RO","CFR Călători","InterRegio","mainline",60,140,"passenger",[["București Nord",44.447,26.074],["Ploiești Sud",44.933,26.029],["Brașov",45.661,25.609]]);
+C("RO","CFR Călători","InterRegio","mainline",90,140,"passenger",[["București Nord",44.447,26.074],["Constanța",44.166,28.633]]);
+C("RO","CFR Călători","InterRegio","mainline",120,130,"passenger",[["București Nord",44.447,26.074],["Craiova",44.327,23.816],["Timișoara Nord",45.751,21.207]]);
+C("RO","CFR Călători","InterRegio","mainline",120,130,"passenger",[["Brașov",45.661,25.609],["Sighișoara",46.220,24.792],["Cluj-Napoca",46.784,23.586],["Oradea",47.056,21.921]]);
+C("RO","CFR Călători","InterRegio","mainline",120,130,"passenger",[["București Nord",44.447,26.074],["Buzău",45.140,26.829],["Galați",45.431,28.047]]);
+C("RO","CFR Călători","InterRegio","mainline",150,120,"passenger",[["București Nord",44.447,26.074],["Suceava",47.670,26.247],["Iași",47.166,27.570]]);
+C("BG","BDŽ","InterCity","mainline",90,130,"passenger",[["Sofia Central",42.712,23.321],["Plovdiv",42.137,24.742],["Burgas",42.491,27.472]]);
+C("HR","HŽ Putnički","InterCity","mainline",120,140,"passenger",[["Zagreb Glavni kolodvor",45.804,15.979],["Rijeka",45.329,14.436]]);
+C("HR","HŽ Putnički","InterCity","mainline",180,140,"passenger",[["Zagreb Glavni kolodvor",45.804,15.979],["Knin",44.040,16.193],["Split",43.504,16.443]]);
+C("RS","Srbija Voz","InterCity","mainline",60,200,"passenger",[["Beograd Centar",44.794,20.454],["Novi Sad",45.265,19.830],["Subotica",46.100,19.665]]);
+C("GR","Hellenic Train","InterCity","mainline",90,160,"passenger",[["Athens Larissa",37.992,23.720],["Larissa",39.633,22.408],["Thessaloniki",40.645,22.929]]);
+C("UA","Ukrzaliznytsia","Intercity+","mainline",90,160,"passenger",[["Kyiv Pasazhyrskyi",50.440,30.489],["Lviv",49.840,23.994]]);
+C("UA","Ukrzaliznytsia","Intercity+","mainline",120,160,"passenger",[["Kyiv Pasazhyrskyi",50.440,30.489],["Odesa Holovna",46.467,30.740]]);
+C("UA","Ukrzaliznytsia","Intercity+","mainline",90,160,"passenger",[["Kyiv Pasazhyrskyi",50.440,30.489],["Kharkiv Pasazhyrskyi",49.989,36.204]]);
+C("LT","LTG Link","InterCity","mainline",90,140,"passenger",[["Vilnius",54.670,25.284],["Kaunas",54.889,23.932],["Klaipėda",55.719,21.138]]);
+C("LV","Pasažieru vilciens","Regional","mainline",60,120,"passenger",[["Rīga",56.947,24.122],["Jelgava",56.642,23.728]]);
+C("EE","Elron","Regional","mainline",60,140,"passenger",[["Tallinn Balti jaam",59.440,24.737],["Tartu",58.378,26.712]]);
+C("RU","RZD","Sapsan","highspeed",45,240,"passenger",[["Moskva Leningradsky",55.776,37.655],["Tver",56.835,35.891],["Sankt-Peterburg Moskovsky",59.930,30.362]]);
+C("RU","RZD","Lastochka","mainline",90,160,"passenger",[["Moskva Kursky",55.756,37.660],["Nizhny Novgorod Moskovsky",56.321,43.945]]);
+C("RU","RZD","Long-distance","mainline",360,120,"passenger",[["Moskva Kazansky",55.774,37.657],["Kazan Passazhirskaya",55.789,49.100]]);
+C("TR","TCDD","YHT","highspeed",45,250,"passenger",[["İstanbul Halkalı",41.018,28.766],["Eskişehir",39.779,30.508],["Ankara Garı",39.936,32.843]]);
+C("TR","TCDD","YHT","highspeed",60,250,"passenger",[["Ankara Garı",39.936,32.843],["Konya",37.866,32.475]]);
+C("TR","TCDD","YHT","highspeed",90,250,"passenger",[["Ankara Garı",39.936,32.843],["Sivas",39.755,37.015]]);
+C("TR","TCDD","Mainline","mainline",180,120,"passenger",[["İstanbul Halkalı",41.018,28.766],["Eskişehir",39.779,30.508],["İzmir Basmane",38.425,27.144]]);
+
+/* ===== NORTH AMERICA ===== */
+C("US","Amtrak","Northeast Regional","mainline",30,200,"passenger",[["Boston South Station",42.352,-71.055],["New York Penn Station",40.752,-73.977],["Philadelphia 30th Street",39.955,-75.182],["Baltimore Penn Station",39.307,-76.615],["Washington Union Station",38.897,-77.006]]);
+C("US","Amtrak","Acela","highspeed",60,240,"passenger",[["Boston South Station",42.352,-71.055],["New York Penn Station",40.752,-73.977],["Washington Union Station",38.897,-77.006]]);
+C("US","Amtrak","Empire Service","mainline",60,170,"passenger",[["New York Penn Station",40.752,-73.977],["Albany-Rensselaer",42.641,-73.741],["Syracuse",43.076,-76.169],["Buffalo Depew",42.908,-78.698]]);
+C("US","Amtrak","Lake Shore Limited","mainline",720,130,"passenger",[["New York Penn Station",40.752,-73.977],["Albany-Rensselaer",42.641,-73.741],["Cleveland Lakefront",41.510,-81.698],["Chicago Union Station",41.878,-87.640]]);
+C("US","Amtrak","Wolverine","mainline",180,170,"passenger",[["Chicago Union Station",41.878,-87.640],["Kalamazoo",42.291,-85.585],["Detroit Michigan Central",42.329,-83.078],["Pontiac",42.638,-83.291]]);
+C("US","Amtrak","Lincoln Service","mainline",120,170,"passenger",[["Chicago Union Station",41.878,-87.640],["Springfield IL",39.802,-89.653],["St. Louis Gateway",38.624,-90.204]]);
+C("US","Amtrak","Hiawatha","mainline",60,140,"passenger",[["Chicago Union Station",41.878,-87.640],["Milwaukee Intermodal",43.034,-87.917]]);
+C("US","Amtrak","Empire Builder","mainline",720,130,"passenger",[["Chicago Union Station",41.878,-87.640],["Milwaukee Intermodal",43.034,-87.917],["St. Paul Union Depot",44.948,-93.086],["Fargo",46.880,-96.793],["Spokane",47.656,-117.416],["Seattle King Street",47.598,-122.330]]);
+C("US","Amtrak","California Zephyr","mainline",720,130,"passenger",[["Chicago Union Station",41.878,-87.640],["Omaha",41.251,-95.927],["Denver Union Station",39.753,-105.000],["Salt Lake City",40.762,-111.908],["Reno",39.529,-119.813],["Sacramento Valley",38.584,-121.501],["Emeryville",37.840,-122.292]]);
+C("US","Amtrak","Southwest Chief","mainline",720,140,"passenger",[["Chicago Union Station",41.878,-87.640],["Kansas City Union Station",39.085,-94.585],["Albuquerque",35.082,-106.648],["Flagstaff",35.197,-111.648],["Los Angeles Union Station",34.056,-118.236]]);
+C("US","Amtrak","Texas Eagle","mainline",720,130,"passenger",[["Chicago Union Station",41.878,-87.640],["St. Louis Gateway",38.624,-90.204],["Little Rock",34.750,-92.274],["Dallas Union Station",32.776,-96.807],["Austin",30.268,-97.757],["San Antonio",29.420,-98.478]]);
+C("US","Amtrak","Sunset Limited","mainline",720,130,"passenger",[["Los Angeles Union Station",34.056,-118.236],["Tucson",32.222,-110.966],["El Paso",31.759,-106.496],["San Antonio",29.420,-98.478],["Houston",29.765,-95.367],["New Orleans Union",29.946,-90.078]]);
+C("US","Amtrak","Crescent","mainline",720,140,"passenger",[["New York Penn Station",40.752,-73.977],["Washington Union Station",38.897,-77.006],["Charlotte",35.227,-80.843],["Atlanta Peachtree",33.825,-84.392],["Birmingham",33.514,-86.810],["New Orleans Union",29.946,-90.078]]);
+C("US","Amtrak","Silver Meteor","mainline",720,150,"passenger",[["New York Penn Station",40.752,-73.977],["Washington Union Station",38.897,-77.006],["Richmond Staples Mill",37.620,-77.496],["Savannah",32.026,-81.146],["Jacksonville",30.769,-81.694],["Orlando",28.525,-81.381],["Miami",25.851,-80.258]]);
+C("US","Amtrak","Pacific Surfliner","mainline",60,140,"passenger",[["San Luis Obispo",35.276,-120.656],["Santa Barbara",34.414,-119.692],["Los Angeles Union Station",34.056,-118.236],["San Diego Santa Fe Depot",32.717,-117.169]]);
+C("US","Amtrak","Coast Starlight","mainline",720,130,"passenger",[["Los Angeles Union Station",34.056,-118.236],["San Jose Diridon",37.330,-121.902],["Sacramento Valley",38.584,-121.501],["Portland Union Station",45.529,-122.677],["Seattle King Street",47.598,-122.330]]);
+C("US","Amtrak","Cascades","mainline",120,140,"passenger",[["Eugene",44.055,-123.094],["Portland Union Station",45.529,-122.677],["Seattle King Street",47.598,-122.330],["Vancouver Pacific Central",49.273,-123.098]]);
+C("US","Amtrak","Capitol Corridor","mainline",60,130,"passenger",[["San Jose Diridon",37.330,-121.902],["Oakland Jack London",37.793,-122.271],["Sacramento Valley",38.584,-121.501]]);
+C("US","Amtrak","City of New Orleans","mainline",720,140,"passenger",[["Chicago Union Station",41.878,-87.640],["Memphis Central",35.132,-90.057],["Jackson MS",32.303,-90.189],["New Orleans Union",29.946,-90.078]]);
+C("US","Amtrak","Cardinal","mainline",720,130,"passenger",[["New York Penn Station",40.752,-73.977],["Washington Union Station",38.897,-77.006],["Charlottesville",38.031,-78.489],["Cincinnati Union Terminal",39.110,-84.537],["Indianapolis Union Station",39.764,-86.159],["Chicago Union Station",41.878,-87.640]]);
+C("US","Amtrak","Keystone Service","mainline",60,170,"passenger",[["New York Penn Station",40.752,-73.977],["Philadelphia 30th Street",39.955,-75.182],["Harrisburg",40.261,-76.879]]);
+C("US","Brightline","Brightline","mainline",60,200,"passenger",[["MiamiCentral",25.778,-80.194],["Fort Lauderdale",26.122,-80.143],["West Palm Beach",26.711,-80.054],["Orlando International",28.429,-81.309]]);
+C("US","BNSF","Intermodal","freight",240,95,"freight",[["Chicago Corwith",41.809,-87.699],["Kansas City",39.100,-94.579],["Amarillo",35.222,-101.831],["Albuquerque",35.082,-106.648],["Flagstaff",35.197,-111.648],["Los Angeles Hobart",34.004,-118.213]]);
+C("US","BNSF","Intermodal","freight",300,95,"freight",[["Seattle Interbay",47.642,-122.388],["Spokane",47.656,-117.416],["Havre",48.550,-109.684],["Minot",48.236,-101.292],["St. Paul",44.948,-93.086],["Chicago Corwith",41.809,-87.699]]);
+C("US","Union Pacific","Intermodal","freight",300,95,"freight",[["Los Angeles ICTF",33.782,-118.233],["Tucson",32.222,-110.966],["El Paso",31.759,-106.496],["San Antonio",29.420,-98.478],["Houston Englewood",29.776,-95.285]]);
+C("US","Union Pacific","Manifest","freight",360,90,"freight",[["North Platte Bailey Yard",41.124,-100.769],["Cheyenne",41.133,-104.816],["Ogden",41.222,-111.974],["Reno",39.529,-119.813],["Roseville",38.746,-121.282]]);
+C("US","CSX","Intermodal","freight",300,95,"freight",[["Chicago Bedford Park",41.757,-87.782],["Indianapolis Avon",39.763,-86.374],["Cincinnati Queensgate",39.114,-84.548],["Atlanta Hulsey",33.757,-84.366],["Jacksonville Duval",30.333,-81.655]]);
+C("US","Norfolk Southern","Intermodal","freight",300,95,"freight",[["Chicago Ashland Avenue",41.778,-87.665],["Toledo",41.653,-83.537],["Cleveland",41.510,-81.698],["Pittsburgh",40.443,-79.992],["Harrisburg Rutherford",40.257,-76.735],["New Jersey Croxton",40.770,-74.072]]);
+C("US","Canadian National","Intermodal","freight",360,90,"freight",[["Chicago Markham",41.601,-87.693],["Memphis Johnston Yard",35.130,-90.060],["Jackson MS",32.303,-90.189],["New Orleans",29.946,-90.078]]);
+C("CA","VIA Rail","Corridor","mainline",60,160,"passenger",[["Toronto Union",43.645,-79.381],["Kingston",44.257,-76.537],["Montréal Gare Centrale",45.500,-73.566]]);
+C("CA","VIA Rail","Corridor","mainline",90,160,"passenger",[["Toronto Union",43.645,-79.381],["Ottawa",45.416,-75.651],["Montréal Gare Centrale",45.500,-73.566]]);
+C("CA","VIA Rail","Corridor","mainline",90,150,"passenger",[["Montréal Gare Centrale",45.500,-73.566],["Québec Gare du Palais",46.817,-71.214]]);
+C("CA","VIA Rail","Corridor","mainline",120,150,"passenger",[["Toronto Union",43.645,-79.381],["London ON",42.984,-81.246],["Windsor",42.325,-83.008]]);
+C("CA","VIA Rail","The Canadian","mainline",720,110,"passenger",[["Toronto Union",43.645,-79.381],["Winnipeg Union",49.888,-97.134],["Saskatoon",52.120,-106.715],["Edmonton",53.578,-113.528],["Jasper",52.874,-118.081],["Vancouver Pacific Central",49.273,-123.098]]);
+C("CA","Canadian Pacific Kansas City","Intermodal","freight",360,90,"freight",[["Vancouver Port Coquitlam",49.262,-122.782],["Kamloops",50.674,-120.327],["Calgary Alyth",51.035,-114.015],["Regina",50.445,-104.618],["Winnipeg",49.888,-97.134],["Toronto Vaughan",43.794,-79.527]]);
+C("CA","Canadian National","Intermodal","freight",360,90,"freight",[["Prince Rupert",54.317,-130.320],["Prince George",53.917,-122.749],["Edmonton Walker Yard",53.578,-113.528],["Saskatoon Chappell",52.120,-106.715],["Winnipeg Symington",49.888,-97.134],["Toronto MacMillan",43.790,-79.540],["Montréal Taschereau",45.500,-73.566]]);
+C("MX","Ferromex","Intermodal","freight",360,90,"freight",[["Ciudad de México Valle de México",19.496,-99.056],["Querétaro",20.588,-100.389],["San Luis Potosí",22.156,-100.976],["Monterrey",25.686,-100.316],["Nuevo Laredo",27.476,-99.507]]);
+C("MX","Ferromex","Manifest","freight",480,85,"freight",[["Guadalajara",20.659,-103.349],["Irapuato",20.676,-101.356],["Ciudad de México Valle de México",19.496,-99.056]]);
+C("MX","Tren Maya","Tren Maya","mainline",180,160,"passenger",[["Palenque",17.508,-91.982],["Campeche",19.830,-90.530],["Mérida Teya",20.958,-89.524],["Cancún Aeropuerto",21.036,-86.877]],false);
+/* ===== ASIA ===== */
+C("JP","JR Central","Nozomi","highspeed",10,285,"passenger",[["Tokyo",35.681,139.767],["Shin-Yokohama",35.507,139.617],["Nagoya",35.170,136.882],["Kyoto",34.985,135.758],["Shin-Osaka",34.733,135.500]]);
+C("JP","JR West","Nozomi","highspeed",15,285,"passenger",[["Shin-Osaka",34.733,135.500],["Shin-Kobe",34.706,135.195],["Okayama",34.666,133.918],["Hiroshima",34.397,132.475],["Hakata",33.590,130.421]]);
+C("JP","JR East","Hayabusa","highspeed",30,320,"passenger",[["Tokyo",35.681,139.767],["Sendai",38.260,140.882],["Morioka",39.702,141.137],["Shin-Aomori",40.827,140.694]]);
+C("JP","JR East","Kagayaki","highspeed",45,260,"passenger",[["Tokyo",35.681,139.767],["Nagano",36.643,138.189],["Kanazawa",36.578,136.648],["Tsuruga",35.645,136.077]]);
+C("JP","JR East","Toki","highspeed",45,240,"passenger",[["Tokyo",35.681,139.767],["Takasaki",36.323,139.013],["Niigata",37.912,139.061]]);
+C("JP","JR Kyushu","Sakura","highspeed",45,260,"passenger",[["Hakata",33.590,130.421],["Kumamoto",32.790,130.689],["Kagoshima-Chuo",31.584,130.541]]);
+C("JP","JR Hokkaido","Hokuto","mainline",120,130,"passenger",[["Sapporo",43.068,141.351],["Tomakomai",42.639,141.598],["Hakodate",41.774,140.726]]);
+C("JP","JR East","Azusa","mainline",60,130,"passenger",[["Shinjuku",35.690,139.700],["Kofu",35.667,138.569],["Matsumoto",36.230,137.964]]);
+C("JP","JR West","Thunderbird","mainline",60,130,"passenger",[["Osaka",34.702,135.496],["Kyoto",34.985,135.758],["Fukui",36.062,136.223]]);
+C("CN","China Railway","Fuxing G","highspeed",15,350,"passenger",[["Beijing South",39.865,116.379],["Jinan West",36.669,116.910],["Nanjing South",31.971,118.797],["Shanghai Hongqiao",31.194,121.320]]);
+C("CN","China Railway","Fuxing G","highspeed",20,350,"passenger",[["Beijing West",39.894,116.322],["Shijiazhuang",38.042,114.514],["Zhengzhou East",34.760,113.774],["Wuhan",30.607,114.425],["Changsha South",28.148,113.062],["Guangzhou South",22.989,113.269]]);
+C("CN","China Railway","Fuxing G","highspeed",30,300,"passenger",[["Shanghai Hongqiao",31.194,121.320],["Hangzhou East",30.290,120.212],["Ningbo",29.867,121.537],["Fuzhou",26.116,119.312],["Xiamen North",24.642,118.071],["Shenzhen North",22.610,114.029]]);
+C("CN","China Railway","Fuxing G","highspeed",30,300,"passenger",[["Beijing South",39.865,116.379],["Shenyang North",41.819,123.429],["Changchun West",43.907,125.237],["Harbin West",45.709,126.580]]);
+C("CN","China Railway","Fuxing G","highspeed",30,300,"passenger",[["Beijing West",39.894,116.322],["Taiyuan South",37.791,112.594],["Xi'an North",34.376,108.934]]);
+C("CN","China Railway","Fuxing G","highspeed",30,300,"passenger",[["Xi'an North",34.376,108.934],["Chengdu East",30.630,104.141]]);
+C("CN","China Railway","Fuxing G","highspeed",15,300,"passenger",[["Chengdu East",30.630,104.141],["Chongqing North",29.610,106.548]]);
+C("CN","China Railway","Fuxing G","highspeed",20,300,"passenger",[["Guangzhou South",22.989,113.269],["Shenzhen North",22.610,114.029],["Hong Kong West Kowloon",22.304,114.165]]);
+C("CN","China Railway","Fuxing G","highspeed",45,300,"passenger",[["Zhengzhou East",34.760,113.774],["Xi'an North",34.376,108.934],["Lanzhou West",36.034,103.742]]);
+C("CN","China Railway","Fuxing D","highspeed",120,250,"passenger",[["Lanzhou West",36.034,103.742],["Xining",36.618,101.812],["Zhangye West",38.933,100.421],["Jiayuguan South",39.801,98.227],["Hami",42.819,93.515],["Turpan North",42.966,89.182],["Urumqi",43.780,87.586]]);
+C("CN","China Railway","Fuxing G","highspeed",45,300,"passenger",[["Kunming South",24.870,102.858],["Guiyang North",26.612,106.675],["Guilin West",25.302,110.204],["Guangzhou South",22.989,113.269]]);
+C("CN","China Railway","Fuxing G","highspeed",45,300,"passenger",[["Shanghai Hongqiao",31.194,121.320],["Nanjing South",31.971,118.797],["Hefei South",31.773,117.292],["Wuhan",30.607,114.425],["Chongqing North",29.610,106.548],["Chengdu East",30.630,104.141]]);
+C("CN","China Railway","Fuxing G","highspeed",30,300,"passenger",[["Shenyang North",41.819,123.429],["Dalian North",39.000,121.627]]);
+C("CN","China Railway","Freight express","freight",360,100,"freight",[["Chongqing Tuanjiecun",29.500,106.450],["Xi'an International Port",34.377,109.064],["Urumqi West",43.850,87.480]]);
+C("IN","Indian Railways","Vande Bharat","mainline",180,160,"passenger",[["New Delhi",28.643,77.220],["Agra Cantt",27.157,77.990],["Bhopal Rani Kamalapati",23.226,77.434],["Mumbai Central",18.970,72.819]]);
+C("IN","Indian Railways","Rajdhani Express","mainline",360,130,"passenger",[["New Delhi",28.643,77.220],["Kanpur Central",26.454,80.351],["Prayagraj Jn",25.445,81.821],["Howrah",22.583,88.342]]);
+C("IN","Indian Railways","Rajdhani Express","mainline",360,130,"passenger",[["New Delhi",28.643,77.220],["Nagpur",21.152,79.092],["Secunderabad",17.434,78.502],["Chennai Central",13.082,80.275]]);
+C("IN","Indian Railways","Vande Bharat","mainline",180,160,"passenger",[["Mumbai CSMT",18.940,72.835],["Pune Jn",18.528,73.874]]);
+C("IN","Indian Railways","Vande Bharat","mainline",180,160,"passenger",[["Mumbai Central",18.970,72.819],["Surat",21.205,72.841],["Vadodara Jn",22.310,73.181],["Ahmedabad Jn",23.025,72.601]]);
+C("IN","Indian Railways","Shatabdi Express","mainline",360,130,"passenger",[["Mumbai CSMT",18.940,72.835],["Pune Jn",18.528,73.874],["Hubballi Jn",15.353,75.136],["Bengaluru City",12.977,77.569]]);
+C("IN","Indian Railways","Vande Bharat","mainline",180,160,"passenger",[["Chennai Central",13.082,80.275],["Katpadi Jn",12.972,79.138],["Bengaluru City",12.977,77.569]]);
+C("IN","Indian Railways","Vande Bharat","mainline",240,160,"passenger",[["Secunderabad",17.434,78.502],["Vijayawada Jn",16.517,80.620],["Chennai Central",13.082,80.275]]);
+C("IN","Indian Railways","Rajdhani Express","mainline",360,130,"passenger",[["New Delhi",28.643,77.220],["Jaipur Jn",26.919,75.788],["Ahmedabad Jn",23.025,72.601]]);
+C("IN","Indian Railways","Vande Bharat","mainline",240,160,"passenger",[["New Delhi",28.643,77.220],["Lucknow Jn",26.833,80.916],["Varanasi Jn",25.327,82.984]]);
+C("IN","Indian Railways","Duronto Express","mainline",480,130,"passenger",[["Howrah",22.583,88.342],["Patna Jn",25.602,85.137],["New Delhi",28.643,77.220]]);
+C("IN","Indian Railways","Vande Bharat","mainline",240,160,"passenger",[["Bengaluru City",12.977,77.569],["Hyderabad Deccan",17.392,78.468]]);
+C("IN","Indian Railways","Express","mainline",360,120,"passenger",[["Howrah",22.583,88.342],["New Jalpaiguri",26.683,88.442],["Guwahati",26.182,91.750]]);
+C("IN","Indian Railways","Vande Bharat","mainline",240,160,"passenger",[["Chennai Egmore",13.079,80.261],["Tiruchchirappalli Jn",10.795,78.685],["Madurai Jn",9.919,78.110]]);
+C("IN","Indian Railways","Shatabdi Express","mainline",240,130,"passenger",[["New Delhi",28.643,77.220],["Ludhiana Jn",30.912,75.857],["Amritsar Jn",31.633,74.868]]);
+C("IN","Indian Railways","Freight","freight",300,80,"freight",[["Delhi Tughlakabad",28.505,77.260],["Kanpur Central",26.454,80.351],["Prayagraj Jn",25.445,81.821],["Howrah",22.583,88.342]]);
+C("KR","Korail","KTX","highspeed",20,300,"passenger",[["Seoul Station",37.554,126.972],["Daejeon",36.332,127.434],["Dongdaegu",35.880,128.628],["Busan",35.115,129.042]]);
+C("KR","Korail","KTX","highspeed",30,300,"passenger",[["Yongsan",37.530,126.965],["Gwangmyeong",37.417,126.885],["Iksan",35.943,126.945],["Gwangju Songjeong",35.137,126.791],["Mokpo",34.791,126.386]]);
+C("TW","THSR","THSR","highspeed",20,300,"passenger",[["Taipei",25.048,121.517],["Taoyuan",25.013,121.215],["Taichung",24.112,120.615],["Tainan",22.925,120.286],["Zuoying Kaohsiung",22.687,120.307]]);
+C("TH","SRT","Special Express","mainline",360,100,"passenger",[["Bangkok Krung Thep Aphiwat",13.803,100.542],["Ayutthaya",14.356,100.584],["Nakhon Sawan",15.688,100.121],["Chiang Mai",18.783,98.983]],false);
+C("TH","SRT","Special Express","mainline",360,100,"passenger",[["Bangkok Krung Thep Aphiwat",13.803,100.542],["Nakhon Ratchasima",14.981,102.079],["Khon Kaen",16.439,102.829],["Nong Khai",17.879,102.741]],false);
+C("VN","DSV Vietnam","Reunification Express","mainline",480,80,"passenger",[["Hanoi",21.024,105.841],["Vinh",18.683,105.681],["Da Nang",16.071,108.209],["Nha Trang",12.248,109.188],["Saigon",10.782,106.677]],false);
+C("MY","KTMB","ETS","mainline",60,140,"passenger",[["Kuala Lumpur Sentral",3.134,101.686],["Ipoh",4.597,101.074],["Butterworth",5.394,100.366],["Padang Besar",6.660,100.320]]);
+C("MY","KTMB","ETS","mainline",90,140,"passenger",[["Kuala Lumpur Sentral",3.134,101.686],["Seremban",2.719,101.941],["Gemas",2.575,102.612],["Johor Bahru Sentral",1.463,103.763]]);
+C("ID","KAI","Argo Bromo Anggrek","mainline",360,120,"passenger",[["Jakarta Gambir",-6.177,106.830],["Cirebon",-6.706,108.553],["Semarang Tawang",-6.965,110.427],["Surabaya Pasar Turi",-7.247,112.733]]);
+C("ID","KCIC","Whoosh","highspeed",30,350,"passenger",[["Jakarta Halim",-6.248,106.885],["Padalarang",-6.840,107.490],["Bandung Tegalluar",-6.960,107.700]]);
+C("ID","KAI","Argo Parahyangan","mainline",90,100,"passenger",[["Jakarta Gambir",-6.177,106.830],["Bekasi",-6.236,106.999],["Bandung",-6.914,107.603]]);
+C("PK","Pakistan Railways","Green Line","mainline",480,110,"passenger",[["Karachi Cantt",24.850,67.041],["Hyderabad Jn",25.379,68.370],["Multan Cantt",30.206,71.471],["Lahore Jn",31.577,74.336],["Islamabad Margalla",33.658,73.048]]);
+C("BD","Bangladesh Railway","Intercity","mainline",180,90,"passenger",[["Dhaka Kamalapur",23.731,90.427],["Cumilla",23.460,91.175],["Chattogram",22.329,91.820]]);
+C("LK","Sri Lanka Railways","Intercity","mainline",240,80,"passenger",[["Colombo Fort",6.934,79.850],["Kandy",7.290,80.632],["Badulla",6.993,81.055]],false);
+C("UZ","Uzbekistan Railways","Afrosiyob","highspeed",120,250,"passenger",[["Tashkent",41.290,69.283],["Samarkand",39.682,66.928],["Bukhara",39.740,64.558]]);
+C("KZ","Kazakhstan Temir Zholy","Talgo","mainline",480,140,"passenger",[["Almaty-2",43.273,76.940],["Shu",43.597,73.756],["Astana Nurly Zhol",51.112,71.529]]);
+C("IR","RAI","InterCity","mainline",360,140,"passenger",[["Tehran",35.656,51.391],["Qom",34.641,50.876],["Isfahan",32.614,51.740]]);
+C("IR","RAI","InterCity","mainline",360,140,"passenger",[["Tehran",35.656,51.391],["Semnan",35.565,53.390],["Mashhad",36.303,59.616]]);
+C("IL","Israel Railways","InterCity","mainline",30,160,"passenger",[["Tel Aviv Savidor Central",32.083,34.798],["Haifa Center HaShmona",32.823,34.997],["Nahariya",33.005,35.092]]);
+C("IL","Israel Railways","InterCity","mainline",30,160,"passenger",[["Tel Aviv Savidor Central",32.083,34.798],["Ben Gurion Airport",32.000,34.872],["Jerusalem Yitzhak Navon",31.788,35.203]]);
+C("SA","Saudi Arabia Railways","InterCity","mainline",180,180,"passenger",[["Riyadh",24.631,46.740],["Al Hofuf",25.364,49.585],["Dammam",26.406,50.120]]);
+C("SA","Haramain Railway","Haramain HSR","highspeed",60,300,"passenger",[["Makkah",21.418,39.789],["Jeddah",21.612,39.194],["King Abdullah Economic City",22.401,39.105],["Madinah",24.472,39.699]]);
+C("AE","Etihad Rail","Freight","freight",480,100,"freight",[["Abu Dhabi ICAD",24.350,54.500],["Dubai Jebel Ali",25.011,55.061],["Sharjah",25.340,55.420],["Fujairah",25.130,56.340]],false);
+/* ===== OCEANIA ===== */
+C("AU","NSW TrainLink","XPT","mainline",360,140,"passenger",[["Sydney Central",-33.884,151.207],["Albury",-36.081,146.924],["Melbourne Southern Cross",-37.818,144.952]]);
+C("AU","NSW TrainLink","XPT","mainline",360,140,"passenger",[["Sydney Central",-33.884,151.207],["Newcastle Interchange",-32.924,151.759],["Coffs Harbour",-30.296,153.116],["Brisbane Roma Street",-27.466,153.019]]);
+C("AU","Queensland Rail","Spirit of Queensland","mainline",720,120,"passenger",[["Brisbane Roma Street",-27.466,153.019],["Rockhampton",-23.380,150.515],["Townsville",-19.269,146.778],["Cairns",-16.925,145.771]]);
+C("AU","V/Line","VLocity","mainline",60,160,"passenger",[["Melbourne Southern Cross",-37.818,144.952],["Geelong",-38.144,144.355],["Warrnambool",-38.381,142.481]]);
+C("AU","V/Line","VLocity","mainline",60,160,"passenger",[["Melbourne Southern Cross",-37.818,144.952],["Ballarat",-37.562,143.859]]);
+C("AU","Journey Beyond","Indian Pacific","mainline",1440,110,"passenger",[["Sydney Central",-33.884,151.207],["Adelaide Parklands",-34.941,138.580],["Kalgoorlie",-30.744,121.468],["Perth East",-31.943,115.873]],false);
+C("AU","Transwa","Prospector","mainline",720,130,"passenger",[["Perth East",-31.943,115.873],["Merredin",-31.482,118.278],["Kalgoorlie",-30.744,121.468]],false);
+C("AU","Aurizon","Intermodal","freight",480,100,"freight",[["Melbourne Dynon",-37.812,144.925],["Adelaide Islington",-34.866,138.578],["Perth Kewdale",-31.979,115.961]],false);
+C("AU","Pacific National","Intermodal","freight",480,100,"freight",[["Sydney Chullora",-33.889,151.056],["Brisbane Acacia Ridge",-27.585,153.026]],false);
+C("NZ","KiwiRail","Northern Explorer","mainline",720,100,"passenger",[["Auckland Strand",-36.847,174.777],["Hamilton Frankton",-37.792,175.261],["National Park",-39.175,175.398],["Wellington",-41.279,174.780]],false);
+C("NZ","KiwiRail","TranzAlpine","mainline",720,100,"passenger",[["Christchurch",-43.534,172.653],["Arthur's Pass",-42.942,171.562],["Greymouth",-42.450,171.207]],false);
+/* ===== SOUTH AMERICA ===== */
+C("AR","Trenes Argentinos","Interurbano","mainline",180,120,"passenger",[["Buenos Aires Constitución",-34.628,-58.381],["Mar del Plata",-38.005,-57.543]]);
+C("AR","Trenes Argentinos","Interurbano","mainline",360,110,"passenger",[["Buenos Aires Retiro",-34.592,-58.374],["Rosario Norte",-32.930,-60.661],["Córdoba Mitre",-31.421,-64.187]]);
+C("AR","Trenes Argentinos","Interurbano","mainline",480,110,"passenger",[["Buenos Aires Constitución",-34.628,-58.381],["Bahía Blanca Sud",-38.726,-62.275]]);
+C("BR","Vale","EFVM Vitória a Minas","mainline",240,90,"passenger",[["Belo Horizonte",-19.918,-43.934],["Ipatinga",-19.468,-42.548],["Vitória Pedro Nolasco",-20.317,-40.345]]);
+C("BR","Rumo","Intermodal","freight",480,70,"freight",[["São Paulo Brás",-23.541,-46.617],["Campinas",-22.906,-47.061],["Ribeirão Preto",-21.177,-47.810]],false);
+C("BR","MRS Logística","Ore / intermodal","freight",480,70,"freight",[["Rio de Janeiro Arará",-22.887,-43.245],["Volta Redonda",-22.523,-44.104],["Belo Horizonte",-19.918,-43.934]],false);
+C("CL","EFE","Tren Chillán","mainline",120,140,"passenger",[["Santiago Estación Central",-33.451,-70.679],["Rancagua",-34.166,-70.743],["Talca",-35.428,-71.655],["Chillán",-36.595,-72.104]]);
+C("PE","PeruRail","Andean Explorer","mainline",720,60,"passenger",[["Cusco Wanchaq",-13.523,-71.965],["Puno",-15.842,-70.021],["Arequipa",-16.409,-71.535]],false);
+C("PE","Ferrocarril Central Andino","Freight","freight",720,50,"freight",[["Lima Callao",-12.050,-77.140],["La Oroya",-11.518,-75.904],["Huancayo",-12.065,-75.211]],false);
+C("BO","Ferroviaria Andina","Expreso del Sur","mainline",480,70,"passenger",[["Oruro",-17.961,-67.111],["Uyuni",-20.461,-66.826],["Villazón",-22.091,-65.595]],false);
+C("UY","AFE","Regional","mainline",240,90,"passenger",[["Montevideo Central",-34.897,-56.196],["Paso de los Toros",-32.818,-56.524],["Rivera",-30.905,-55.551]],false);
+C("CO","Fenoco","Coal freight","freight",480,60,"freight",[["La Loma",9.610,-73.530],["Santa Marta Port",11.245,-74.214]],false);
+/* ===== AFRICA ===== */
+C("EG","Egyptian National Railways","Talgo","mainline",60,140,"passenger",[["Cairo Ramses",30.062,31.246],["Tanta",30.786,31.000],["Alexandria Misr",31.193,29.906]]);
+C("EG","Egyptian National Railways","Sleeper / Express","mainline",360,120,"passenger",[["Cairo Ramses",30.062,31.246],["Asyut",27.180,31.183],["Luxor",25.698,32.644],["Aswan",24.089,32.899]]);
+C("MA","ONCF","Al Boraq","highspeed",60,320,"passenger",[["Casablanca Voyageurs",33.600,-7.590],["Rabat Agdal",33.985,-6.855],["Kenitra",34.255,-6.580],["Tanger Ville",35.763,-5.835]]);
+C("MA","ONCF","InterCity","mainline",60,160,"passenger",[["Casablanca Voyageurs",33.600,-7.590],["Settat",33.001,-7.618],["Marrakech",31.630,-8.018]]);
+C("DZ","SNTF","InterCity","mainline",180,140,"passenger",[["Alger Agha",36.765,3.057],["Blida",36.471,2.827],["Oran",35.697,-0.635]]);
+C("DZ","SNTF","InterCity","mainline",240,130,"passenger",[["Alger Agha",36.765,3.057],["Sétif",36.189,5.408],["Constantine",36.365,6.614]]);
+C("TN","SNCFT","InterCity","mainline",180,120,"passenger",[["Tunis",36.795,10.180],["Sousse",35.825,10.641],["Sfax",34.745,10.761]]);
+C("NG","Nigeria Railway Corporation","InterCity","mainline",240,120,"passenger",[["Lagos Mobolaji Johnson",6.509,3.382],["Abeokuta",7.150,3.350],["Ibadan Moniya",7.510,3.930]],false);
+C("NG","Nigeria Railway Corporation","InterCity","mainline",240,120,"passenger",[["Abuja Idu",9.028,7.348],["Kaduna Rigasa",10.600,7.380]],false);
+C("KE","Kenya Railways","Madaraka Express","mainline",240,120,"passenger",[["Nairobi Terminus",-1.363,36.858],["Voi",-3.393,38.557],["Mombasa Terminus",-3.988,39.595]],false);
+C("TZ","TRC","SGR Express","mainline",180,160,"passenger",[["Dar es Salaam SGR",-6.822,39.273],["Morogoro",-6.823,37.660],["Dodoma",-6.177,35.739]]);
+C("ET","Ethio-Djibouti Railway","Passenger","mainline",720,100,"passenger",[["Addis Ababa Lebu",8.960,38.710],["Adama",8.540,39.270],["Dire Dawa",9.594,41.855],["Djibouti Nagad",11.580,43.140]]);
+C("ZA","PRASA","Shosholoza Meyl","mainline",720,110,"passenger",[["Johannesburg Park",-26.197,28.041],["Durban",-29.858,31.025]]);
+C("ZA","PRASA","Shosholoza Meyl","mainline",720,110,"passenger",[["Johannesburg Park",-26.197,28.041],["Kimberley",-28.742,24.764],["Cape Town",-33.922,18.425]]);
+C("ZA","Transnet","Intermodal","freight",480,90,"freight",[["Durban Bayhead",-29.880,31.020],["Pietermaritzburg",-29.601,30.380],["Johannesburg City Deep",-26.220,28.080]]);
+C("AO","Caminho de Ferro de Luanda","InterCity","mainline",240,90,"passenger",[["Luanda Bungo",-8.809,13.234],["Viana",-8.904,13.372],["Malanje",-9.540,16.341]],false);
+C("MZ","CFM","Freight","freight",480,80,"freight",[["Maputo",-25.969,32.572],["Ressano Garcia",-25.460,31.980],["Pretoria",-25.758,28.189]],false);
+
+/* ---------- Geometry ---------- */
+const R_EARTH=6371, D2R=Math.PI/180;
+function haversine(a,b){
+  const dLat=(b[0]-a[0])*D2R, dLon=(b[1]-a[1])*D2R;
+  const h=Math.sin(dLat/2)**2+Math.cos(a[0]*D2R)*Math.cos(b[0]*D2R)*Math.sin(dLon/2)**2;
+  return 2*R_EARTH*Math.asin(Math.sqrt(h));
+}
+for(const c of CORRIDORS){
+  c.segLen=[]; c.cum=[0];
+  for(let i=1;i<c.points.length;i++){ const L=haversine(c.points[i-1],c.points[i]); c.segLen.push(L); c.cum.push(c.cum[i-1]+L); }
+  c.lengthKm=c.cum[c.cum.length-1];
+}
+const corridorById=Object.fromEntries(CORRIDORS.map(c=>[c.id,c]));
+const CLASS_COLOR={highspeed:"#ff3b30",mainline:"#ffd60a",freight:"#bf5af2"};
+function pointAt(c,d){
+  d=Math.max(0,Math.min(c.lengthKm,d));
+  let i=1; while(i<c.cum.length-1 && c.cum[i]<d) i++;
+  const t=c.segLen[i-1]?(d-c.cum[i-1])/c.segLen[i-1]:0;
+  const a=c.points[i-1], b=c.points[i];
+  return {lat:a[0]+(b[0]-a[0])*t, lon:a[1]+(b[1]-a[1])*t,
+          bearing:Math.atan2((b[1]-a[1])*Math.cos(a[0]*D2R), b[0]-a[0])};
+}
+function headPos(t){
+  if(t.corridorId){ const c=corridorById[t.corridorId]; return pointAt(c,t.progress*c.lengthKm); }
+  return {lat:t.lat, lon:t.lon, bearing:(t.heading||0)*D2R};
+}
+function consistPoints(t,spacingKm,maxCars){
+  const cars=Math.min(maxCars||t.profile.cars,t.profile.cars), pts=[];
+  if(t.corridorId){
+    const c=corridorById[t.corridorId], headDist=t.progress*c.lengthKm;
+    for(let i=0;i<cars;i++) pts.push({...pointAt(c,headDist-t.dir*i*spacingKm),car:i});
+  } else {
+    const h=headPos(t), back=(t.heading||0)*D2R+Math.PI;
+    for(let i=0;i<cars;i++){
+      const d=i*spacingKm;
+      pts.push({lat:h.lat+Math.cos(back)*d/111.32,
+                lon:h.lon+Math.sin(back)*d/(111.32*Math.max(.2,Math.cos(h.lat*D2R))),
+                bearing:(t.heading||0)*D2R, car:i});
+    }
+  }
+  return pts;
+}
+function spacingKmFor(t,viewScaleKm){
+  if(!t.corridorId) return Math.max(0.03,Math.min(viewScaleKm,0.6));
+  const c=corridorById[t.corridorId];
+  return Math.max(0.03,Math.min(viewScaleKm,(c.lengthKm*0.22)/t.profile.cars));
+}
+
+/* ---------- Generate schedule-estimated trains from corridors ----------
+   Every corridor gets trains in BOTH directions, staggered by its typical
+   headway, with fast + stopping patterns. These are SCHEDULED (EST.),
+   never LIVE. Deterministic seed so the world is stable between loads. */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
+const rng=mulberry32(20261226);
+const TRAINS=[]; let trainSeq=0;
+const SERVICE_PREFIX={"Frecciarossa":"FR","Italo AV":"Italo","Frecciargento":"FA","Intercity":"IC","Intercity Notte":"ICN",
+  "Regionale Veloce":"RV","Regionale":"REG","TGV inOui":"TGV","ICE":"ICE","AVE":"AVE","Nozomi":"Nozomi","Acela":"Acela"};
+for(const c of CORRIDORS){
+  const travelMin=c.lengthKm/c.speed*60;
+  let count=Math.round(2*travelMin/c.headway*2.6); // fast + stopping + regional patterns, both directions
+  count=Math.max(c.type==="freight"?3:6, Math.min(90,count));
+  for(let i=0;i<count;i++){
+    const dir=i%2===0?1:-1;
+    const stopping=i%3===2;
+    const speed=Math.round(c.speed*(stopping?0.78:1)*(0.92+rng()*0.14));
+    const prefix=SERVICE_PREFIX[c.service]||c.service.split(" ")[0];
+    const num=100+Math.floor(rng()*8900);
+    const t={id:"G"+(trainSeq++), name:prefix+" "+num, country:c.country, region:c.region,
+      operator:c.operator, service:c.service+(stopping?" (stopping)":""), type:c.type,
+      mode:c.type==="freight"?"freight_rail":(c.cls==="highspeed"?"high_speed_rail":"intercity"),
+      cls:c.cls, corridorId:c.id, progress:(i+rng()*0.8)/count, dir, speed,
+      delay:rng()<0.55?0:Math.round(1+rng()*14), live:false, confidence:Math.round(58+rng()*28),
+      origin:dir>0?c.stops[0]:c.stops[c.stops.length-1],
+      destination:dir>0?c.stops[c.stops.length-1]:c.stops[0],
+      stops:c.stops, source:"Schedule-interpolated from "+c.operator+" "+c.service+" pattern (no telemetry)"};
+    t.profile=resolveStock(t);
+    TRAINS.push(t);
+  }
+}
+ingestFeed([{mode:"bus"},{mode:"metro"},{mode:"tram"},{mode:"ferry"}]); // planted non-rail: dropped, never in TRAINS
+
+/* ---------- REAL live feed adapters (free, no key, CORS) ---------- */
+const FEED_STATUS={};
+async function fetchJSON(url,opts,timeoutMs=14000){
+  const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),timeoutMs);
+  try{ const r=await fetch(url,{...opts,signal:ctl.signal}); if(!r.ok) throw new Error("HTTP "+r.status); return await r.json(); }
+  finally{ clearTimeout(to); }
+}
+const CARDINAL={N:0,NE:45,E:90,SE:135,S:180,SW:225,W:270,NW:315};
+function liveTrain(o){ o.live=true; o.corridorId=null; o.dir=1; o.region=REGION_OF(o.country); o.profile=resolveStock(o); return o; }
+async function fetchAmtraker(){
+  const data=await fetchJSON("https://api-v3.amtraker.com/v3/trains");
+  const out=[];
+  for(const list of Object.values(data)) for(const t of list){
+    if(!t.lat||!t.lon||t.trainState!=="Active") continue;
+    out.push(liveTrain({id:"LIVE-AMTK-"+t.trainID, feedKey:"amtraker", name:t.routeName+" "+t.trainNum,
+      country:"US", operator:t.provider==="Amtrak"?"Amtrak":t.provider, service:t.routeName, type:"passenger",
+      mode:"intercity", cls:t.routeName==="Acela"?"highspeed":"mainline", lat:t.lat, lon:t.lon,
+      heading:CARDINAL[t.heading]??0, speed:Math.round((t.velocity||0)*1.60934), delay:0, confidence:92,
+      origin:t.origName||"—", destination:t.destName||"—",
+      stops:(t.stations||[]).map(s=>s.name), source:"LIVE · Amtraker v3 (Amtrak GPS)"}));
+  }
+  return out;
+}
+async function fetchDigitraffic(){
+  const data=await fetchJSON("https://rata.digitraffic.fi/api/v1/train-locations/latest/",
+    {headers:{"Digitraffic-User":"GloriusRails/1.0"}});
+  return data.filter(t=>t.location&&t.location.coordinates).map(t=>liveTrain({
+    id:"LIVE-FI-"+t.trainNumber+"-"+t.departureDate, feedKey:"digitraffic", name:"VR train "+t.trainNumber,
+    country:"FI", operator:"VR", service:"InterCity / regional", type:"passenger", mode:"intercity", cls:"mainline",
+    lat:t.location.coordinates[1], lon:t.location.coordinates[0], heading:0, speed:t.speed||0, delay:0, confidence:95,
+    origin:"Finland", destination:"Finland", stops:[], source:"LIVE · Digitraffic Finland GPS"}));
+}
+async function fetchEntur(){
+  const ops={VYG:"Vy",SJN:"SJ Norge",FLT:"Flytoget"}, out=[];
+  for(const [cs,op] of Object.entries(ops)){
+    const data=await fetchJSON("https://api.entur.io/realtime/v2/vehicles/graphql",{
+      method:"POST", headers:{"Content-Type":"application/json","ET-Client-Name":"gloriusrails"},
+      body:JSON.stringify({query:'{vehicles(codespaceId:"'+cs+'"){vehicleId mode speed bearing delay location{latitude longitude} line{lineName publicCode} destinationName}}'})});
+    for(const v of (data.data?.vehicles||[])){
+      if(v.mode!=="RAIL"||!v.location) continue; // strict rail-only
+      out.push(liveTrain({id:"LIVE-NO-"+cs+"-"+v.vehicleId, feedKey:"entur",
+        name:((v.line?.publicCode||"")+" "+(v.destinationName||op)).trim(), country:"NO", operator:op,
+        service:v.line?.lineName||"Rail", type:"passenger", mode:"intercity", cls:"mainline",
+        lat:v.location.latitude, lon:v.location.longitude, heading:v.bearing||0,
+        speed:v.speed?Math.round(v.speed<60?v.speed*3.6:v.speed):0,
+        delay:Math.max(0,Math.round((v.delay||0)/60)), confidence:90,
+        origin:"Norway", destination:v.destinationName||"—", stops:[],
+        source:"LIVE · Entur Norway vehicle positions"}));
+    }
+  }
+  return out;
+}
+
+/* ---------- Backend Worker feeds (IT/RO/ES/IE/CA/US + key countries) ---------- */
+const WORKER_STATUS={state:"off",adapters:{},at:null,error:null};
+const WORKER_LIVE_COUNTRIES=new Set(); // >=25 worker-live: scheduled hidden (NOT Italy: live+private scheduled coexist)
+const WORKER_STORE=new Map(); // id -> {train, seenAt} accumulated across polls/batches
+const WORKER_TTL_MS=12*60*1000;
+let workerBatch=0, workerBatches=18, workerBusy=false;
+function workerLiveCount(cc){ let n=0; for(const t of TRAINS) if(t.live&&t.country===cc&&String(t.feedKey||"").startsWith("worker-")) n++; return n; }
+function syncWorkerTrains(){
+  const now=Date.now();
+  for(const [id,e] of WORKER_STORE) if(now-e.seenAt>WORKER_TTL_MS) WORKER_STORE.delete(id);
+  for(let i=TRAINS.length-1;i>=0;i--)
+    if(String(TRAINS[i].feedKey||"").startsWith("worker-")) TRAINS.splice(i,1);
+  const byCountry={};
+  for(const e of WORKER_STORE.values()){ TRAINS.push(e.train);
+    (byCountry[e.train.country]=byCountry[e.train.country]||[]).push(e.train); }
+  WORKER_LIVE_COUNTRIES.clear();
+  for(const [cc,list] of Object.entries(byCountry)){
+    rebuildLivePoints("worker-"+cc,list);
+    if(list.length>=25 && cc!=="IT") WORKER_LIVE_COUNTRIES.add(cc);
+  }
+}
+async function fetchWorkerCountry(base,cc,batch){
+  const q=cc==="IT"?("?country=IT&batch="+batch):("?country="+cc);
+  const data=await fetchJSON(base+"/api/trains"+q,{},45000);
+  const now=Date.now();
+  for(const t of data.trains||[]){
+    const lt=liveTrain({id:"LIVE-WORKER-"+t.id, feedKey:"worker-"+t.country,
+      name:t.name||t.id, country:t.country, operator:t.operator||"—",
+      service:t.service||"Live service", type:"passenger", mode:"intercity",
+      cls:/AV|Frecciarossa|Italo/.test(t.operator||"")?"highspeed":"mainline",
+      lat:t.lat, lon:t.lon, heading:t.heading||0, speed:t.speed||0,
+      delay:t.delay||0, confidence:t.positionType==="gps"?94:78,
+      origin:t.origin||"—", destination:t.destination||"—", stops:t.stops||[],
+      source:t.source||"LIVE · GloriusRails Worker"});
+    if(isRailOnly(lt)) WORKER_STORE.set(lt.id,{train:lt,seenAt:now});
+  }
+  Object.assign(WORKER_STATUS.adapters,data.adapters||{});
+  const meta=data.adapters&&data.adapters.IT&&data.adapters.IT.meta;
+  if(meta&&meta.batches) workerBatches=meta.batches;
+}
+async function refreshWorker(){
+  const base=workerBase();
+  if(!base){ WORKER_STATUS.state="off"; updateFeedStatus(); return; }
+  if(workerBusy) return; workerBusy=true;
+  WORKER_STATUS.state=WORKER_STATUS.state==="ok"?"ok":"connecting";
+  try{
+    // Italy first, one rotating batch per poll (144 stations / 8 = 18
+    // batches; free-plan subrequest budget). Accumulation + 12-min TTL
+    // keeps several hundred real Italian trains on the map.
+    await fetchWorkerCountry(base,"IT",workerBatch);
+    workerBatch=(workerBatch+1)%workerBatches;
+    WORKER_STATUS.state="ok"; WORKER_STATUS.at=new Date(); WORKER_STATUS.error=null;
+  }catch(e){
+    WORKER_STATUS.state="error"; WORKER_STATUS.error=String(e.message||e);
+    WORKER_STATUS.at=new Date();
+  }
+  syncWorkerTrains();
+  updateFeedStatus(); updateCounter(); rebuildFilterOptions();
+  workerBusy=false;
+}
+const WORKER_OTHER_COUNTRIES=["ES","RO","IE","CA","US","BE","HU","DE","FR","NL","PL","CZ","CH","GB","JP","AT"];
+let workerOtherIdx=0;
+async function refreshWorkerOthers(){
+  const base=workerBase(); if(!base) return;
+  // One country per tick, separate request each: every adapter gets its
+  // own Cloudflare subrequest budget instead of blowing it in one call.
+  for(let k=0;k<3;k++){
+    const cc=WORKER_OTHER_COUNTRIES[workerOtherIdx++%WORKER_OTHER_COUNTRIES.length];
+    try{ await fetchWorkerCountry(base,cc); }catch(e){ /* status panel shows adapter error */ }
+  }
+  syncWorkerTrains();
+  updateFeedStatus(); updateCounter(); rebuildFilterOptions();
+}
+const LIVE_FEEDS=[
+  ["amtraker","🇺🇸 Amtrak (Amtraker)",fetchAmtraker],
+  ["digitraffic","🇫🇮 Finland VR (Digitraffic GPS)",fetchDigitraffic],
+  ["entur","🇳🇴 Norway Vy/SJ/Flytoget (Entur)",fetchEntur]
+];
+async function refreshLiveFeeds(){
+  for(const [key,label,fn] of LIVE_FEEDS){
+    try{
+      const fresh=ingestFeed(await fn());
+      for(let i=TRAINS.length-1;i>=0;i--) if(TRAINS[i].feedKey===key) TRAINS.splice(i,1);
+      TRAINS.push(...fresh);
+      FEED_STATUS[key]={label,ok:true,count:fresh.length,at:new Date()};
+      rebuildLivePoints(key,fresh);
+    }catch(e){ FEED_STATUS[key]={label,ok:false,error:String(e.message||e),at:new Date()}; }
+    updateFeedStatus(); updateCounter(); rebuildFilterOptions();
+  }
+}
+function updateFeedStatus(){
+  const lines=LIVE_FEEDS.map(([key,label])=>{
+    const s=FEED_STATUS[key];
+    if(!s) return "⏳ "+label+": connecting…";
+    return s.ok?("🟢 <b>"+label+"</b>: "+s.count+" LIVE trains")
+               :("🔴 "+label+": unavailable ("+s.error+")");
+  });
+  let workerLines;
+  if(WORKER_STATUS.state==="off")
+    workerLines="⚪ <b>Backend Worker</b>: not connected — IT/RO/ES/IE/CA/SEPTA + DB/SNCF/NS… stay SCHEDULED (EST.). Deploy cloudflare-worker.js (see BACKEND.md) and paste its URL above.";
+  else if(WORKER_STATUS.state==="error")
+    workerLines="🔴 <b>Backend Worker</b>: unreachable ("+WORKER_STATUS.error+") — scheduled world keeps running.";
+  else if(WORKER_STATUS.state==="connecting")
+    workerLines="⏳ <b>Backend Worker</b>: connecting…";
+  else workerLines="<b>Backend Worker</b> (live via your Cloudflare Worker)<br>"+
+    Object.entries(WORKER_STATUS.adapters).map(([cc,a])=>{
+      if(a.configured===false) return "🔑 "+a.label+": key needed ("+(a.secrets||[]).join(" + ")+")";
+      if(a.error) return "🟠 "+a.label+": "+a.error;
+      const acc=workerLiveCount(cc);
+      return "🟢 <b>"+a.label+"</b>: "+acc+" LIVE trains accumulated"+
+        (cc==="IT"?" (batch "+workerBatch+"/"+workerBatches+" rotating, 144 stations)":"")+
+        (WORKER_LIVE_COUNTRIES.has(cc)?" (scheduled hidden for "+cc+")":"");
+    }).join("<br>");
+  $("feedstatus").innerHTML="<b>Real LIVE feeds</b> (free, no key)<br>"+lines.join("<br>")+
+    "<br>"+workerLines;
+}
+
+/* ---------- State / filters / counter ---------- */
+const state={mode:"3d",base:"sat",railLines:true,selected:null,follow:false,
+  filters:{passenger:true,freight:true,liveOnly:false,operator:"",cls:"",country:"",region:""}};
+const $=id=>document.getElementById(id);
+function isVisible(t){
+  const f=state.filters;
+  if(!t.live && WORKER_LIVE_COUNTRIES.has(t.country)) return false; // real live replaces estimated
+  return (t.type==="passenger"?f.passenger:f.freight) && (!f.liveOnly||t.live) &&
+    (!f.operator||t.operator===f.operator) && (!f.cls||t.cls===f.cls) &&
+    (!f.country||t.country===f.country) && (!f.region||t.region===f.region);
+}
+function visibleTrains(){ return TRAINS.filter(isVisible); }
+let fpsEMA=0;
+function updateCounter(){
+  const live=TRAINS.filter(t=>t.live).length;
+  const itLive=workerLiveCount("IT");
+  $("counter").textContent="🚆 "+TRAINS.length.toLocaleString()+" trains tracked · 🟢 "+live.toLocaleString()+
+    " LIVE"+(itLive?" (🇮🇹 IT live "+itLive.toLocaleString()+")":"")+
+    " · 🟡 "+(TRAINS.length-live).toLocaleString()+" SCHEDULED (EST.) · showing "+visibleTrains().length.toLocaleString();
+  $("counter").title="Corridors: "+CORRIDORS.length+" · FPS ~"+Math.round(fpsEMA);
+}
+function rebuildFilterOptions(){
+  const fill=(id,values,allLabel)=>{
+    const sel=$(id), cur=sel.value;
+    sel.innerHTML='<option value="">'+allLabel+"</option>";
+    for(const [v,n] of values){ const o=document.createElement("option"); o.value=v; o.textContent=v+" ("+n+")"; sel.appendChild(o); }
+    sel.value=cur;
+  };
+  const countBy=fn=>{ const m=new Map(); for(const t of TRAINS) m.set(fn(t),(m.get(fn(t))||0)+1);
+    return [...m.entries()].sort((a,b)=>b[1]-a[1]); };
+  fill("fCountry",countBy(t=>t.country),"🌍 All countries");
+  fill("fRegion",countBy(t=>t.region),"All regions");
+  fill("fOperator",countBy(t=>t.operator).sort((a,b)=>a[0].localeCompare(b[0])),"All operators");
+}
+
+/* =====================================================================
+   3D — CesiumJS: point primitives for thousands of trains, consist
+   boxes only for selected + nearby trains (LOD).
+   ===================================================================== */
+let viewer=null, baseLayer3d=null, ormLayer3d=null, pointCollection=null;
+const pointByTrain=new Map();
+let selectedEntity=null; const consistPool=[];
+function cesiumProvider(src){
+  return new Cesium.UrlTemplateImageryProvider({url:src.url,credit:src.credit,maximumLevel:src.maxZoom,
+    tilingScheme:new Cesium.WebMercatorTilingScheme()});
+}
+function addPoint(t){
+  if(!pointCollection||pointByTrain.has(t.id)) return;
+  const h=headPos(t);
+  const p=pointCollection.add({id:t.id,
+    position:Cesium.Cartesian3.fromDegrees(h.lon,h.lat,300),
+    color:Cesium.Color.fromCssColorString(t.profile.body),
+    outlineColor:t.live?Cesium.Color.fromCssColorString("#34c759"):Cesium.Color.BLACK,
+    outlineWidth:t.live?2.5:1, pixelSize:t.live?8:6,
+    scaleByDistance:new Cesium.NearFarScalar(8e5,1.7,2.2e7,0.55)});
+  pointByTrain.set(t.id,p);
+}
+function rebuildLivePoints(feedKey,fresh){
+  if(!pointCollection) return;
+  const freshIds=new Set(fresh.map(t=>t.id));
+  for(const [id,p] of [...pointByTrain]) if(id.startsWith("LIVE-")&&!TRAINS.some(t=>t.id===id)){
+    pointCollection.remove(p); pointByTrain.delete(id);
+  }
+  for(const t of fresh) addPoint(t);
+}
+function initCesium(){
+  if(viewer||typeof Cesium==="undefined") return;
+  viewer=new Cesium.Viewer("cesiumContainer",{baseLayer:false,geocoder:false,homeButton:false,
+    sceneModePicker:false,baseLayerPicker:false,navigationHelpButton:false,animation:false,timeline:false,
+    fullscreenButton:false,infoBox:false,selectionIndicator:false});
+  viewer.scene.globe.enableLighting=false;
+  viewer.scene.skyAtmosphere.show=true;
+  viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(16,30,20500000)});
+  applyBase3d(); applyRail3d();
+  /* Corridors batched into 3 primitives (one per class) for performance */
+  for(const cls of Object.keys(CLASS_COLOR)){
+    const geoms=CORRIDORS.filter(c=>c.cls===cls).map(c=>new Cesium.GeometryInstance({
+      geometry:new Cesium.PolylineGeometry({
+        positions:c.points.map(p=>Cesium.Cartesian3.fromDegrees(p[1],p[0],150)),
+        width:cls==="highspeed"?2.6:1.9, arcType:Cesium.ArcType.GEODESIC,
+        vertexFormat:Cesium.PolylineMaterialAppearance.VERTEX_FORMAT})}));
+    viewer.scene.primitives.add(new Cesium.Primitive({geometryInstances:geoms,asynchronous:false,
+      appearance:new Cesium.PolylineMaterialAppearance({
+        material:Cesium.Material.fromType("Color",{color:Cesium.Color.fromCssColorString(CLASS_COLOR[cls]).withAlpha(.85)}),
+        translucent:true})}));
+  }
+  viewer.scene.postProcessStages.fxaa.enabled=false;
+  viewer.scene.globe.maximumScreenSpaceError=2.5;
+  pointCollection=viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection());
+  for(const t of TRAINS) addPoint(t);
+  selectedEntity=viewer.entities.add({
+    point:{pixelSize:13,color:Cesium.Color.WHITE,outlineColor:Cesium.Color.fromCssColorString("#ff3b30"),outlineWidth:3},
+    label:{font:"700 13px Inter,system-ui,sans-serif",fillColor:Cesium.Color.WHITE,
+      outlineColor:Cesium.Color.BLACK,outlineWidth:3,style:Cesium.LabelStyle.FILL_AND_OUTLINE,
+      pixelOffset:new Cesium.Cartesian2(0,-28)}});
+  selectedEntity.show=false;
+  for(let s=0;s<14;s++){
+    const cars=[];
+    for(let i=0;i<18;i++){
+      const e=viewer.entities.add({box:{dimensions:new Cesium.Cartesian3(300,1000,200),
+        material:Cesium.Color.WHITE,outline:true,outlineColor:Cesium.Color.BLACK.withAlpha(.6)}});
+      e.show=false; cars.push(e);
+    }
+    consistPool.push(cars);
+  }
+  const handler=new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+  handler.setInputAction(click=>{
+    const hits=viewer.scene.drillPick(click.position,10);
+    for(const h of hits){
+      const id=h.id&&h.id._trainId?h.id._trainId:(typeof h.id==="string"&&pointByTrain.has(h.id)?h.id:null);
+      if(id){ selectTrain(id,false); return; }
+    }
+  },Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  let hoverTick=0;
+  handler.setInputAction(move=>{
+    if(++hoverTick%4) return;
+    const picked=viewer.scene.pick(move.endPosition), tip=$("tooltip");
+    const tid=picked&&(typeof picked.id==="string"&&pointByTrain.has(picked.id)?picked.id:
+      (picked.id&&picked.id._trainId?picked.id._trainId:null));
+    if(tid){
+      const t=TRAINS.find(x=>x.id===tid);
+      tip.style.display="block"; tip.style.left=(move.endPosition.x+14)+"px"; tip.style.top=(move.endPosition.y+14)+"px";
+      tip.textContent=(t.live?"🟢 LIVE ":"🟡 EST. ")+t.name+" · "+t.operator+" · "+t.origin+" → "+t.destination;
+    } else if(picked&&picked.id&&picked.id._corridorId){
+      const c=corridorById[picked.id._corridorId];
+      tip.style.display="block"; tip.style.left=(move.endPosition.x+14)+"px"; tip.style.top=(move.endPosition.y+14)+"px";
+      tip.textContent=c.name+" · "+c.operator+" "+c.service+" · "+c.cls+" · "+Math.round(c.lengthKm)+" km";
+    } else tip.style.display="none";
+  },Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+}
+function applyBase3d(){
+  if(!viewer) return;
+  if(baseLayer3d) viewer.imageryLayers.remove(baseLayer3d,false);
+  baseLayer3d=viewer.imageryLayers.addImageryProvider(cesiumProvider(state.base==="sat"?TILES.esri:TILES.carto),0);
+}
+function applyRail3d(){
+  if(!viewer) return;
+  if(!ormLayer3d){ ormLayer3d=viewer.imageryLayers.addImageryProvider(cesiumProvider(TILES.orm)); ormLayer3d.alpha=.95; }
+  ormLayer3d.show=state.railLines;
+}
+function cameraHeight(){ return viewer?viewer.camera.positionCartographic.height:20500000; }
+function nearbyTrains(maxN){
+  const view=getView(), h=cameraHeight();
+  const radiusKm=Math.max(90,h/1000*0.8);
+  const sel=TRAINS.find(t=>t.id===state.selected);
+  const cand=[];
+  for(const t of TRAINS){
+    if(!isVisible(t)||t===sel) continue;
+    const p=headPos(t);
+    const d=haversine([view.lat,view.lon],[p.lat,p.lon]);
+    if(d<radiusKm) cand.push([d,t]);
+  }
+  cand.sort((a,b)=>a[0]-b[0]);
+  const out=cand.slice(0,maxN).map(x=>x[1]);
+  if(sel) out.unshift(sel);
+  return out;
+}
+function updateTrains3d(){
+  if(!viewer) return;
+  const h=cameraHeight();
+  if(ormLayer3d) ormLayer3d.alpha=h>6000000?0.20:h>2000000?0.55:0.95;
+  for(const t of TRAINS){
+    const p=pointByTrain.get(t.id); if(!p) continue;
+    if(!isVisible(t)){ p.show=false; continue; }
+    p.show=true;
+    const hp=headPos(t);
+    p.position=Cesium.Cartesian3.fromDegrees(hp.lon,hp.lat,300);
+  }
+  const sel=TRAINS.find(t=>t.id===state.selected);
+  if(sel){
+    const hp=headPos(sel);
+    selectedEntity.show=true;
+    selectedEntity.position=Cesium.Cartesian3.fromDegrees(hp.lon,hp.lat,600);
+    selectedEntity.label.text=(sel.live?"🟢 ":"")+sel.name;
+  } else selectedEntity.show=false;
+  /* Consists: selected always; nearby only when zoomed in */
+  const viewScaleKm=Math.max(0.03,h/1000*0.03);
+  const showConsists=h<1400000;
+  const trains=showConsists?nearbyTrains(13):(sel?[sel]:[]);
+  consistPool.forEach((cars,slot)=>{
+    const t=trains[slot];
+    if(!t){ cars.forEach(e=>e.show=false); return; }
+    const spacing=spacingKmFor(t,viewScaleKm);
+    const pts=consistPoints(t,spacing,18);
+    const carLenM=spacing*1000*0.92, carWM=Math.max(carLenM*0.34,10), carHM=Math.max(carLenM*0.22,8);
+    cars.forEach((e,i)=>{
+      if(i>=pts.length){ e.show=false; return; }
+      const p=pts[i], wagon=t.profile.carType==="wagon"&&i>0;
+      e.show=true; e._trainId=t.id;
+      e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,carHM/2+10);
+      const heading=t.corridorId?(t.dir>0?p.bearing:p.bearing+Math.PI):p.bearing;
+      e.orientation=Cesium.Transforms.headingPitchRollQuaternion(
+        e.position.getValue(Cesium.JulianDate.now()),new Cesium.HeadingPitchRoll(heading,0,0));
+      e.box.dimensions=new Cesium.Cartesian3(carWM,carLenM,carHM);
+      e.box.material=Cesium.Color.fromCssColorString(
+        wagon?["#8a4b2a","#33526b","#5b6b3a","#6b3333"][i%4]:(i===0?t.profile.body:t.profile.accent==="#ffffff"?t.profile.body:t.profile.accent));
+    });
+  });
+}
+
+/* =====================================================================
+   2D — MapLibre: clustered head points, consist for selected/nearby
+   ===================================================================== */
+let map=null,mapReady=false;
+function corridorGeoJSON(){
+  return {type:"FeatureCollection",features:CORRIDORS.map(c=>({type:"Feature",
+    properties:{id:c.id,name:c.name+" · "+c.operator+" "+c.service,cls:c.cls,
+      electrified:c.electrified?1:0,color:CLASS_COLOR[c.cls],lengthKm:Math.round(c.lengthKm)},
+    geometry:{type:"LineString",coordinates:c.points.map(p=>[p[1],p[0]])}}))};
+}
+function headsGeoJSON(){
+  const features=[];
+  for(const t of TRAINS){
+    if(!isVisible(t)) continue;
+    const h=headPos(t);
+    features.push({type:"Feature",properties:{id:t.id,name:t.name,color:t.profile.body,live:t.live?1:0},
+      geometry:{type:"Point",coordinates:[h.lon,h.lat]}});
+  }
+  return {type:"FeatureCollection",features};
+}
+function consistGeoJSON(){
+  const lines=[],cars=[];
+  if(!map) return {lines:{type:"FeatureCollection",features:lines},cars:{type:"FeatureCollection",features:cars}};
+  const zoom=map.getZoom(), viewScaleKm=Math.max(0.03,40075/Math.pow(2,zoom)*0.016);
+  const sel=TRAINS.find(t=>t.id===state.selected);
+  let trains=sel?[sel]:[];
+  if(zoom>=7){
+    const b=map.getBounds();
+    const near=TRAINS.filter(t=>isVisible(t)&&t!==sel).filter(t=>{
+      const h=headPos(t); return h.lon>b.getWest()&&h.lon<b.getEast()&&h.lat>b.getSouth()&&h.lat<b.getNorth();
+    }).slice(0,11);
+    trains=trains.concat(near);
+  }
+  for(const t of trains){
+    const pts=consistPoints(t,spacingKmFor(t,viewScaleKm),18);
+    if(pts.length>1) lines.push({type:"Feature",properties:{id:t.id,color:t.profile.body,
+      selected:state.selected===t.id?1:0},
+      geometry:{type:"LineString",coordinates:pts.map(p=>[p.lon,p.lat])}});
+    for(const p of pts) cars.push({type:"Feature",properties:{id:t.id,color:t.profile.body},
+      geometry:{type:"Point",coordinates:[p.lon,p.lat]}});
+  }
+  return {lines:{type:"FeatureCollection",features:lines},cars:{type:"FeatureCollection",features:cars}};
+}
+function initMapLibre(){
+  if(map||typeof maplibregl==="undefined") return;
+  map=new maplibregl.Map({container:"map2d",center:[16,30],zoom:2.2,attributionControl:{compact:true},
+    style:{version:8,glyphs:"https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+      sources:{
+        sat:{type:"raster",tiles:[TILES.esri.url],tileSize:256,maxzoom:18,attribution:TILES.esri.credit},
+        dark:{type:"raster",tiles:["a","b","c","d"].map(s=>"https://"+s+".basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"),
+          tileSize:256,maxzoom:20,attribution:TILES.carto.credit},
+        orm:{type:"raster",tiles:[TILES.orm.url],tileSize:256,maxzoom:19,attribution:TILES.orm.credit},
+        corridors:{type:"geojson",data:corridorGeoJSON()},
+        consistLines:{type:"geojson",data:{type:"FeatureCollection",features:[]}},
+        carPoints:{type:"geojson",data:{type:"FeatureCollection",features:[]}},
+        headPoints:{type:"geojson",data:{type:"FeatureCollection",features:[]},
+          cluster:true,clusterRadius:42,clusterMaxZoom:5}
+      },
+      layers:[
+        {id:"sat-layer",type:"raster",source:"sat"},
+        {id:"dark-layer",type:"raster",source:"dark",layout:{visibility:"none"}},
+        {id:"orm-layer",type:"raster",source:"orm",paint:{"raster-opacity":["interpolate",["linear"],["zoom"],3,0.25,6,0.95]}},
+        {id:"corridor-casing",type:"line",source:"corridors",paint:{"line-color":"#000","line-width":4,"line-opacity":.5}},
+        {id:"corridor-line",type:"line",source:"corridors",paint:{"line-color":["get","color"],"line-width":2.4,"line-opacity":.9}},
+        {id:"corridor-elec",type:"line",source:"corridors",filter:["==",["get","electrified"],1],
+          paint:{"line-color":"#ffffff","line-width":1,"line-dasharray":[2,3],"line-opacity":.55}},
+        {id:"consist-line",type:"line",source:"consistLines",layout:{"line-cap":"round","line-join":"round"},
+          paint:{"line-color":["get","color"],"line-width":["case",["==",["get","selected"],1],9,6],"line-opacity":.95}},
+        {id:"car-points",type:"circle",source:"carPoints",
+          paint:{"circle-radius":4,"circle-color":["get","color"],"circle-stroke-color":"#000","circle-stroke-width":1}},
+        {id:"clusters",type:"circle",source:"headPoints",filter:["has","point_count"],
+          paint:{"circle-radius":["step",["get","point_count"],15,50,20,200,26],
+            "circle-color":"rgba(10,12,16,.85)","circle-stroke-color":"#ffd60a","circle-stroke-width":2}},
+        {id:"cluster-count",type:"symbol",source:"headPoints",filter:["has","point_count"],
+          layout:{"text-field":["get","point_count_abbreviated"],"text-size":12,"text-font":["Open Sans Bold"]},
+          paint:{"text-color":"#ffffff"}},
+        {id:"head-points",type:"circle",source:"headPoints",filter:["!",["has","point_count"]],
+          paint:{"circle-radius":["interpolate",["linear"],["zoom"],3,4,8,7],
+            "circle-color":["get","color"],
+            "circle-stroke-color":["case",["==",["get","live"],1],"#34c759","#000000"],
+            "circle-stroke-width":["case",["==",["get","live"],1],2.5,1.2]}}
+      ]}});
+  map.addControl(new maplibregl.NavigationControl({showCompass:true}),"bottom-right");
+  map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
+  map.on("load",()=>{ mapReady=true; applyBase2d(); applyRail2d(); updateTrains2d(true); });
+  map.on("click","clusters",e=>{
+    const f=e.features&&e.features[0]; if(!f) return;
+    map.getSource("headPoints").getClusterExpansionZoom(f.properties.cluster_id,(err,zoom)=>{
+      if(!err) map.easeTo({center:f.geometry.coordinates,zoom});
+    });
+  });
+  for(const layer of ["head-points","car-points","consist-line"])
+    map.on("click",layer,e=>{ const f=e.features&&e.features[0]; if(f) selectTrain(f.properties.id,false); });
+  map.on("mousemove","corridor-line",e=>{
+    const f=e.features&&e.features[0],tip=$("tooltip"); if(!f) return;
+    tip.style.display="block"; tip.style.left=(e.originalEvent.clientX+14)+"px";
+    tip.style.top=(e.originalEvent.clientY+14)+"px";
+    tip.textContent=f.properties.name+" · "+f.properties.cls+" · "+f.properties.lengthKm+" km";
+    map.getCanvas().style.cursor="pointer";
+  });
+  map.on("mouseleave","corridor-line",()=>{ $("tooltip").style.display="none"; map.getCanvas().style.cursor=""; });
+}
+function applyBase2d(){
+  if(!map||!mapReady) return;
+  map.setLayoutProperty("sat-layer","visibility",state.base==="sat"?"visible":"none");
+  map.setLayoutProperty("dark-layer","visibility",state.base==="black"?"visible":"none");
+}
+function applyRail2d(){
+  if(!map||!mapReady) return;
+  map.setLayoutProperty("orm-layer","visibility",state.railLines?"visible":"none");
+}
+let last2dUpdate=0;
+function updateTrains2d(force){
+  if(!map||!mapReady) return;
+  const now=performance.now();
+  if(!force&&now-last2dUpdate<800) return;
+  last2dUpdate=now;
+  map.getSource("headPoints").setData(headsGeoJSON());
+  const g=consistGeoJSON();
+  map.getSource("consistLines").setData(g.lines);
+  map.getSource("carPoints").setData(g.cars);
+}
+
+/* ---------- Shared camera ---------- */
+function getView(){
+  if(state.mode==="3d"&&viewer){
+    const c=viewer.camera.positionCartographic;
+    const lon=Cesium.Math.toDegrees(c.longitude),lat=Cesium.Math.toDegrees(c.latitude);
+    if(!isFinite(lon)||!isFinite(lat)||!isFinite(c.height)) return {lon:16,lat:30,zoom:2};
+    return {lon,lat,zoom:Math.max(1,Math.min(17,Math.log2(40075016/Math.max(c.height,50))))};
+  }
+  if(map){ const c=map.getCenter(); return {lon:c.lng,lat:c.lat,zoom:map.getZoom()}; }
+  return {lon:16,lat:30,zoom:2};
+}
+function setView(lon,lat,zoom,animate){
+  zoom=Math.max(1,Math.min(17,zoom));
+  if(state.mode==="3d"&&viewer){
+    const height=40075016/Math.pow(2,zoom);
+    if(animate) viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(lon,lat,height),duration:1.8});
+    else viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(lon,lat,height)});
+  } else if(map){
+    if(animate) map.flyTo({center:[lon,lat],zoom,duration:1800});
+    else map.jumpTo({center:[lon,lat],zoom});
+  }
+}
+
+/* ---------- UI ---------- */
+const test=railOnlySelfTest();
+$("selftest").innerHTML="✅ <b>Rail-only filter self-test: "+(test.ok?"PASS":"FAIL")+"</b><br>"+
+  "Ingestion rejected "+test.rejected+"/"+test.total+" sample items (bus, metro, subway, tram, light rail, ferry, GTFS bus). "+
+  "Entur vehicles are also mode-filtered to RAIL only.";
+rebuildFilterOptions(); updateFeedStatus(); updateCounter();
+const searchTerms=new Set();
+for(const c of CORRIDORS){ searchTerms.add(c.operator); searchTerms.add(c.service); searchTerms.add(c.name);
+  for(const s of c.stops) searchTerms.add(s); }
+for(const s of [...searchTerms].sort()){ const o=document.createElement("option"); o.value=s; $("searchList").appendChild(o); }
+const JUMPS=[["🌍 World",16,30,2],["🇮🇹 Italy",12.5,42.5,6],["🇪🇺 Europe",10,50,4.5],
+  ["🇺🇸 North America",-98,39,3.5],["🌏 Asia",105,32,3.5],["🇦🇺 Oceania",140,-28,3.8],
+  ["🌎 South America",-62,-18,3.8],["🌍 Africa",20,6,3.8],["🟢 LIVE trains",16,30,2]];
+for(const [label,lon,lat,zoom] of JUMPS){
+  const b=document.createElement("button"); b.className="tchip"; b.textContent=label;
+  b.onclick=()=>{
+    if(label.includes("LIVE")){ $("fLiveOnly").checked=true; readFilters(); }
+    setView(lon,lat,zoom,true);
+  };
+  $("jumpbar").appendChild(b);
+}
+function badge(t){ return t.live
+  ? '<span class="badge live">LIVE</span> <span class="badge conf">'+t.confidence+'% confidence</span>'
+  : '<span class="badge sched">SCHEDULED (EST.)</span> <span class="badge conf">'+t.confidence+'% confidence</span>'; }
+function selectTrain(id,zoomTo){
+  const t=TRAINS.find(x=>x.id===id); if(!t) return;
+  state.selected=id;
+  const prof=t.profile;
+  const stops=t.corridorId&&t.dir<0?[...t.stops].reverse():t.stops;
+  const stopIdx=t.corridorId?Math.min(stops.length-1,Math.floor(t.progress*stops.length)):0;
+  const consist=Array.from({length:prof.cars},(_,i)=>
+    '<div style="background:'+(i===0||i===prof.cars-1?prof.body:prof.accent)+'" title="car '+(i+1)+'"></div>').join("");
+  const hp=headPos(t);
+  $("inspector").innerHTML=
+    "<h3>Train inspector</h3><h2>"+t.name+"</h2>"+
+    '<div class="sub">'+t.operator+" · "+t.service+" · "+t.country+" ("+t.region+")</div>"+badge(t)+
+    '<div class="kv"><span>Rolling stock</span><b>'+prof.stock+"</b></div>"+
+    '<div class="kv"><span>Consist</span><b>'+prof.cars+" vehicles ("+prof.carType+"s)</b></div>"+
+    '<div id="consistBar">'+consist+"</div>"+
+    '<div class="kv"><span>Origin</span><b>'+t.origin+"</b></div>"+
+    '<div class="kv"><span>Destination</span><b>'+t.destination+"</b></div>"+
+    '<div class="kv"><span>Speed</span><b>'+t.speed+" km/h</b></div>"+
+    '<div class="kv"><span>Delay</span><b>'+(t.delay===0?"on time / unknown":"+"+t.delay+" min")+"</b></div>"+
+    '<div class="kv"><span>Position</span><b id="inspPos">'+hp.lat.toFixed(4)+", "+hp.lon.toFixed(4)+"</b></div>"+
+    '<div class="kv"><span>Track class</span><b>'+t.cls+"</b></div>"+
+    '<div class="kv"><span>Position source</span><b>'+t.source+"</b></div>"+
+    (stops.length?'<div class="stops">'+stops.slice(0,14).map((s,i)=>
+      '<div class="'+(i<stopIdx?"done":i===stopIdx?"next":"")+'">'+(i===stopIdx?"▸ ":"· ")+s+"</div>").join("")+"</div>":"")+
+    '<button id="followBtn" class="'+(state.follow?"on":"")+'">'+
+      (state.follow?"Following — tap to release":"Lock camera to train")+"</button>";
+  $("inspector").classList.remove("hidden");
+  $("followBtn").onclick=()=>{ state.follow=!state.follow; selectTrain(id,false); };
+  if(zoomTo){ const h=headPos(t); setView(h.lon,h.lat,Math.max(getView().zoom,8.5),true); }
+  updateTrains2d(true);
+}
+$("search").addEventListener("change",e=>{
+  const q=e.target.value.trim().toLowerCase(); if(!q) return;
+  const fields=t=>[t.id,t.name,t.operator,t.service,t.origin,t.destination,t.country,t.profile.stock,...(t.stops||[])];
+  const t=TRAINS.find(t=>fields(t).some(s=>String(s).toLowerCase()===q))||
+          TRAINS.find(t=>fields(t).some(s=>String(s).toLowerCase().includes(q)));
+  if(t) selectTrain(t.id,true);
+});
+$("modeSeg").addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(!b||b.dataset.mode===state.mode) return;
+  const view=getView(); state.mode=b.dataset.mode;
+  [...$("modeSeg").children].forEach(x=>x.classList.toggle("on",x===b));
+  $("cesiumContainer").style.display=state.mode==="3d"?"block":"none";
+  $("map2d").style.display=state.mode==="2d"?"block":"none";
+  $("tooltip").style.display="none";
+  if(state.mode==="2d"){ initMapLibre(); if(map) map.resize(); }
+  else if(viewer) viewer.resize();
+  setTimeout(()=>setView(view.lon,view.lat,view.zoom,false),60);
+  updateTrains2d(true);
+});
+$("baseSeg").addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(!b) return;
+  state.base=b.dataset.base;
+  [...$("baseSeg").children].forEach(x=>x.classList.toggle("on",x===b));
+  applyBase3d(); applyBase2d();
+});
+$("filterBtn").onclick=()=>$("filters").classList.toggle("hidden");
+function readFilters(){
+  state.filters={passenger:$("fPassenger").checked,freight:$("fFreight").checked,
+    liveOnly:$("fLiveOnly").checked,operator:$("fOperator").value,cls:$("fClass").value,
+    country:$("fCountry").value,region:$("fRegion").value};
+  state.railLines=$("fRailLines").checked;
+  applyRail3d(); applyRail2d(); updateCounter(); updateTrains2d(true);
+}
+["fPassenger","fFreight","fLiveOnly","fRailLines","fOperator","fClass","fCountry","fRegion"]
+  .forEach(id=>$(id).addEventListener("change",readFilters));
+
+/* ---------- Animation ---------- */
+let lastT=performance.now(),last3dUpdate=0,lastCounter=0;
+function frame(now){
+  const rawDt=(now-lastT)/1000; lastT=now; const dt=Math.min(.05,rawDt);
+  if(rawDt>0) fpsEMA=fpsEMA*0.95+(1/rawDt)*0.05;
+  const TIME_SCALE=60;
+  for(const t of TRAINS){
+    if(t.corridorId){
+      const c=corridorById[t.corridorId];
+      t.progress+=t.dir*(t.speed*TIME_SCALE*dt/3600)/c.lengthKm;
+      if(t.progress>0.995){t.progress=0.995;t.dir=-1;}
+      if(t.progress<0.005){t.progress=0.005;t.dir=1;}
+    } else if(t.live&&t.speed>0&&t.heading){
+      const d=t.speed*dt/3600, br=t.heading*D2R; // dead-reckoning between feed polls (real time)
+      t.lat+=Math.cos(br)*d/111.32;
+      t.lon+=Math.sin(br)*d/(111.32*Math.max(.2,Math.cos(t.lat*D2R)));
+    }
+  }
+  if(state.follow&&state.selected){
+    const t=TRAINS.find(x=>x.id===state.selected);
+    if(t){ const h=headPos(t); setView(h.lon,h.lat,getView().zoom,false); }
+  }
+  if(state.mode==="3d"){ if(now-last3dUpdate>200){ last3dUpdate=now; updateTrains3d(); } }
+  else updateTrains2d(false);
+  if(now-lastCounter>2000){ lastCounter=now; updateCounter();
+    const el=$("inspPos"), t=TRAINS.find(x=>x.id===state.selected);
+    if(el&&t){ const hp=headPos(t); el.textContent=hp.lat.toFixed(4)+", "+hp.lon.toFixed(4); } }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- Boot ---------- */
+function hideLoading(){ const el=$("loading"); el.style.opacity="0"; setTimeout(()=>el.style.display="none",650); }
+if(typeof Cesium==="undefined"){
+  $("loadingMsg").textContent="Could not load CesiumJS from CDN — GloriusRails needs internet for the real satellite map. Check your connection and reload.";
+} else {
+  initCesium();
+  const hero=TRAINS.find(t=>t.country==="IT"&&t.service==="Frecciarossa");
+  if(hero) selectTrain(hero.id,false);
+  updateCounter();
+  requestAnimationFrame(frame);
+  setTimeout(hideLoading,900);
+  refreshLiveFeeds();
+  setInterval(refreshLiveFeeds,60000);
+}
+const wIn=$("workerUrl"); if(wIn) wIn.value=workerBase();
+const wBtn=$("workerSave");
+if(wBtn) wBtn.onclick=()=>{ const v=(wIn.value||"").trim().replace(/\/+$/,"");
+  try{ v?localStorage.setItem("gr_worker",v):localStorage.removeItem("gr_worker"); }catch(e){}
+  workerBatch=0; refreshWorker(); refreshWorkerOthers(); };
+refreshWorker(); refreshWorkerOthers();
+setInterval(refreshWorker,15000);       // Italy batch rotation
+setInterval(refreshWorkerOthers,20000); // other countries, 3 per tick
+window.GR={state,TRAINS,CORRIDORS,FEED_STATUS,selectTrain,setView,getView,headPos,visibleTrains,
+  counts(){ const byRegion={},byCountry={};
+    for(const t of TRAINS){ byRegion[t.region]=(byRegion[t.region]||0)+1; byCountry[t.country]=(byCountry[t.country]||0)+1; }
+    return {total:TRAINS.length,live:TRAINS.filter(t=>t.live).length,
+      scheduled:TRAINS.filter(t=>!t.live).length,corridors:CORRIDORS.length,
+      italy:byCountry.IT||0,byRegion,byCountry,fps:Math.round(fpsEMA)}; },
+  viewer:()=>viewer,map:()=>map,mapReady:()=>mapReady,
+  headScreenPos(id){
+    const t=TRAINS.find(x=>x.id===id); if(!t) return null;
+    const h=headPos(t);
+    if(state.mode==="3d"&&viewer){
+      const p=Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,
+        Cesium.Cartesian3.fromDegrees(h.lon,h.lat,500));
+      return p?{x:p.x,y:p.y}:null;
+    }
+    if(map){ const p=map.project([h.lon,h.lat]); return {x:p.x,y:p.y}; }
+    return null;
+  }};
+</script>
+</body>
+</html>
