@@ -292,3 +292,14 @@ nearby trains **only at close zoom** (camera < 30 km); farther out,
 small markers/box consists keep the world readable and fast. Stock →
 model matching goes through the rolling-stock registry; trains without
 a European model keep the box consist.
+
+## Mobile
+
+Phones get a dedicated layout (desktop unchanged): compact top bar with
+full-width search, a thumb-reachable bottom dock (3D/2D, Satellite/Black,
+Filters), horizontally scrolling region chips, and bottom-sheet
+inspector/filters with 44px+ tap targets, safe-area insets and `100dvh`
+sizing for iOS Safari / Android Chrome. Tap a train with a generous
+48px hit target in both 3D and 2D; pinch to zoom, one finger to pan/rotate.
+Performance caps on phones: pixel-ratio cap, fewer nearby consists/3D
+models, slower marker refresh.

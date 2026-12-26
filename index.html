@@ -2,15 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>GloriusRails — Global Heavy Rail Tracker</title>
 <link href="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   :root{--glass:rgba(10,12,16,.72);--glass2:rgba(16,20,28,.85);--line:rgba(255,255,255,.16);--txt:#f4f6f8;--mut:#9aa7b4}
-  html,body{height:100%;overflow:hidden;background:#000;color:var(--txt);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  #cesiumContainer,#map2d{position:fixed;inset:0;width:100%;height:100%}
+  html,body{height:100%;height:100dvh;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;background:#000;color:var(--txt);font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  #cesiumContainer,#map2d{position:fixed;inset:0;width:100%;height:100%;height:100dvh;touch-action:none}
   #map2d{display:none}
   .cesium-widget-credits{font-size:10px!important}
   .maplibregl-ctrl-attrib{font-size:10px}
@@ -27,7 +31,7 @@
   .seg button.on{background:#f4f6f8;color:#000}
   .btn{background:rgba(255,255,255,.08);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:8px 13px;font-size:13px;font-weight:600;cursor:pointer}
   .btn:hover{background:rgba(255,255,255,.16)}
-  #filters{position:fixed;top:92px;left:14px;width:258px;max-height:calc(100vh - 190px);overflow:auto;padding:16px;z-index:9;transition:transform .35s ease,opacity .35s}
+  #filters{position:fixed;top:92px;left:14px;width:258px;max-height:calc(100vh - 190px);max-height:calc(100dvh - 190px);overflow:auto;padding:16px;z-index:9;transition:transform .35s ease,opacity .35s}
   #filters.hidden{transform:translateX(-115%);opacity:0;pointer-events:none}
   #filters h3,#inspector h3{font-size:12px;text-transform:uppercase;letter-spacing:1.6px;color:var(--mut);margin-bottom:12px}
   .frow{display:flex;align-items:center;gap:9px;margin:9px 0;font-size:14px;cursor:pointer}
@@ -37,7 +41,7 @@
   .flabel{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:1px}
   #selftest,#feedstatus{margin-top:12px;padding:10px;border:1px solid rgba(52,199,89,.45);border-radius:10px;font-size:12px;line-height:1.55;color:#b9f4c9;background:rgba(52,199,89,.08)}
   #feedstatus{border-color:rgba(255,204,0,.4);color:#ffe9a3;background:rgba(255,204,0,.07)}
-  #inspector{position:fixed;top:92px;right:14px;width:304px;max-height:calc(100vh - 190px);overflow:auto;padding:18px;z-index:9;transition:transform .35s ease,opacity .35s}
+  #inspector{position:fixed;top:92px;right:14px;width:304px;max-height:calc(100vh - 190px);max-height:calc(100dvh - 190px);overflow:auto;padding:18px;z-index:9;transition:transform .35s ease,opacity .35s}
   #inspector.hidden{transform:translateX(115%);opacity:0;pointer-events:none}
   #inspector h2{font-size:20px;margin-bottom:2px}
   .sub{color:var(--mut);font-size:13px;margin-bottom:12px}
@@ -65,7 +69,63 @@
   #loading{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;transition:opacity .6s;text-align:center;padding:20px}
   #loading .big{font-size:34px;font-weight:800}#loading .big span{color:#ff3b30}
   #loading .small{color:var(--mut);font-size:13px}
-  @media(max-width:900px){#tagline{display:none}#inspector{width:260px}#legend{display:none}#hint{display:none}}
+  @media(max-width:900px) and (min-width:761px){#tagline{display:none}#inspector{width:260px}#legend{display:none}#hint{display:none}}
+  /* ============ PHONES (portrait + landscape) ============ */
+  .sheetClose{display:none}
+  @media(max-width:760px),(max-height:500px) and (pointer:coarse){
+    #tagline,#legend,#hint,#tooltip{display:none!important}
+    #topbar{top:calc(8px + env(safe-area-inset-top));left:8px;right:8px;padding:8px 10px;gap:8px;border-radius:14px}
+    #logo{font-size:19px}
+    #counter{font-size:11px;padding:5px 9px;margin-left:auto;max-width:58vw;overflow:hidden;text-overflow:ellipsis}
+    #search{order:3;flex:1 1 100%;min-width:0;min-height:44px;font-size:16px;padding:10px 12px;border-radius:12px}
+    /* thumb dock: mode / base / filters pinned bottom */
+    #modeSeg,#baseSeg,#filterBtn{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));z-index:11;
+      background:var(--glass2);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);
+      border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55)}
+    #modeSeg{left:calc(8px + env(safe-area-inset-left))}
+    #baseSeg{left:50%;transform:translateX(-50%)}
+    #filterBtn{right:calc(8px + env(safe-area-inset-right));min-height:48px;padding:10px 14px;font-size:14px}
+    .seg button{min-height:48px;padding:10px 12px;font-size:14px}
+    #jumpbar{bottom:calc(68px + env(safe-area-inset-bottom));left:8px;right:8px;transform:none;max-width:none;
+      justify-content:flex-start;padding:4px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    #jumpbar::-webkit-scrollbar{display:none}
+    .tchip{min-height:44px;padding:10px 14px;font-size:13px;flex:0 0 auto}
+    /* bottom sheets */
+    #filters,#inspector{top:auto;left:0;right:0;bottom:0;width:auto;max-height:64dvh;overflow:auto;
+      -webkit-overflow-scrolling:touch;overscroll-behavior:contain;border-radius:20px 20px 0 0;border-bottom:0;
+      padding:22px 18px calc(18px + env(safe-area-inset-bottom));z-index:12}
+    #filters::before,#inspector::before{content:"";position:absolute;top:8px;left:50%;transform:translateX(-50%);
+      width:44px;height:5px;border-radius:3px;background:rgba(255,255,255,.35)}
+    #filters.hidden{transform:translateY(110%);opacity:0;pointer-events:none}
+    #inspector.hidden{transform:translateY(110%);opacity:0;pointer-events:none}
+    #inspector h2{font-size:22px;padding-right:48px}
+    .sheetClose{display:flex;position:absolute;top:14px;right:14px;width:44px;height:44px;align-items:center;justify-content:center;
+      border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.1);color:var(--txt);font-size:20px;cursor:pointer}
+    .frow{min-height:48px;font-size:16px;margin:2px 0}
+    .frow input{width:22px;height:22px;flex:0 0 auto}
+    select,#workerUrl{min-height:48px;font-size:16px!important;padding:10px}
+    #workerSave{min-height:48px;font-size:15px}
+    #followBtn{min-height:52px;font-size:16px}
+    .kv{font-size:15px;padding:9px 0}
+    .stops{font-size:15px}
+    .maplibregl-ctrl-bottom-right{bottom:calc(118px + env(safe-area-inset-bottom))}
+    .maplibregl-ctrl-bottom-left{display:none}
+    .maplibregl-ctrl-group button{width:44px;height:44px}
+    #cesiumContainer .cesium-widget-credits{bottom:calc(122px + env(safe-area-inset-bottom))!important;left:auto!important;right:8px;text-align:right;max-width:70vw}
+    .cesium-credit-logoContainer{display:none!important}
+    .maplibregl-ctrl-attrib{font-size:9px!important;max-width:62vw}
+    .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib{margin-bottom:2px}
+    #loading .big{font-size:30px}
+  }
+  @media(max-height:500px) and (pointer:coarse){
+    /* landscape phones: slim topbar, sheets become right-side panels */
+    #search{order:0;flex:1 1 auto;min-height:40px}
+    #counter{display:none}
+    #filters,#inspector{left:auto;right:0;bottom:0;width:min(400px,58vw);max-height:100dvh;border-radius:20px 0 0 20px}
+    #filters.hidden,#inspector.hidden{transform:translateX(110%)}
+    #jumpbar{bottom:calc(64px + env(safe-area-inset-bottom));right:calc(min(400px,58vw) + 8px)}
+  }
+
 </style>
 </head>
 <body>
@@ -1229,6 +1289,8 @@ function updateFeedStatus(){
 }
 
 /* ---------- State / filters / counter ---------- */
+const IS_PHONE=matchMedia("(max-width:760px),(max-height:500px) and (pointer:coarse)").matches;
+const IS_TOUCH=matchMedia("(pointer:coarse)").matches;
 const state={mode:"3d",base:"sat",railLines:true,selected:null,follow:false,
   filters:{passenger:true,freight:true,liveOnly:false,operator:"",cls:"",country:"",region:""}};
 const $=id=>document.getElementById(id);
@@ -1244,9 +1306,11 @@ let fpsEMA=0;
 function updateCounter(){
   const live=TRAINS.filter(t=>t.live).length;
   const itLive=workerLiveCount("IT");
-  $("counter").textContent="🚆 "+TRAINS.length.toLocaleString()+" trains tracked · 🟢 "+live.toLocaleString()+
-    " LIVE"+(itLive?" (🇮🇹 IT live "+itLive.toLocaleString()+")":"")+
-    " · 🟡 "+(TRAINS.length-live).toLocaleString()+" SCHEDULED (EST.) · showing "+visibleTrains().length.toLocaleString();
+  $("counter").textContent=IS_PHONE
+    ? "🚆 "+TRAINS.length.toLocaleString()+" · 🟢 "+live.toLocaleString()+" LIVE"+(itLive?" · 🇮🇹 "+itLive.toLocaleString():"")
+    : "🚆 "+TRAINS.length.toLocaleString()+" trains tracked · 🟢 "+live.toLocaleString()+
+      " LIVE"+(itLive?" (🇮🇹 IT live "+itLive.toLocaleString()+")":"")+
+      " · 🟡 "+(TRAINS.length-live).toLocaleString()+" SCHEDULED (EST.) · showing "+visibleTrains().length.toLocaleString();
   $("counter").title="Corridors: "+CORRIDORS.length+" · FPS ~"+Math.round(fpsEMA);
 }
 function rebuildFilterOptions(){
@@ -1328,7 +1392,7 @@ function addPoint(t){
     position:Cesium.Cartesian3.fromDegrees(h.lon,h.lat,300),
     color:Cesium.Color.fromCssColorString(t.profile.body),
     outlineColor:t.live?Cesium.Color.fromCssColorString("#34c759"):Cesium.Color.BLACK,
-    outlineWidth:t.live?1.5:0.8, pixelSize:t.live?5:4,
+    outlineWidth:t.live?1.5:0.8, pixelSize:(t.live?5:4)+(IS_PHONE?2:0),
     scaleByDistance:new Cesium.NearFarScalar(8e5,1.0,2.2e7,0.45)});
   pointByTrain.set(t.id,p);
 }
@@ -1344,8 +1408,13 @@ function initCesium(){
   if(viewer||typeof Cesium==="undefined") return;
   viewer=new Cesium.Viewer("cesiumContainer",{baseLayer:false,geocoder:false,homeButton:false,
     sceneModePicker:false,baseLayerPicker:false,navigationHelpButton:false,animation:false,timeline:false,
-    fullscreenButton:false,infoBox:false,selectionIndicator:false});
+    fullscreenButton:false,infoBox:false,selectionIndicator:false,showRenderLoopErrors:false});
+  viewer.resolutionScale=Math.min(window.devicePixelRatio||1,IS_PHONE?1.5:2);
   viewer.scene.globe.enableLighting=false;
+  const cc=viewer.scene.screenSpaceCameraController;
+  cc.enableRotate=true; cc.enableTranslate=true; cc.enableZoom=true; cc.enableTilt=true; cc.enableLook=false;
+  cc.inertiaSpin=0.6; cc.inertiaTranslate=0.6; cc.inertiaZoom=0.6;
+  cc.minimumZoomDistance=250; cc.maximumZoomDistance=40000000;
   viewer.scene.skyAtmosphere.show=true;
   viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(16,30,20500000)});
   applyBase3d(); applyRail3d();
@@ -1362,7 +1431,7 @@ function initCesium(){
         translucent:true})})));
   }
   viewer.scene.postProcessStages.fxaa.enabled=false;
-  viewer.scene.globe.maximumScreenSpaceError=2.5;
+  viewer.scene.globe.maximumScreenSpaceError=IS_PHONE?3.2:2.5;
   pointCollection=viewer.scene.primitives.add(new Cesium.PointPrimitiveCollection());
   for(const t of TRAINS) addPoint(t);
   selectedEntity=viewer.entities.add({
@@ -1397,7 +1466,40 @@ function initCesium(){
       const id=h.id&&h.id._trainId?h.id._trainId:(typeof h.id==="string"&&pointByTrain.has(h.id)?h.id:null);
       if(id){ selectTrain(id,false); return; }
     }
+    if(IS_TOUCH){ // generous finger hit target: nearest train within 48px
+      let best=null,bestD=48;
+      for(const t of TRAINS){
+        if(!isVisible(t)) continue;
+        const h=headPos(t);
+        const sp=Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,
+          Cesium.Cartesian3.fromDegrees(h.lon,h.lat,500));
+        if(!sp) continue;
+        const d=Math.hypot(sp.x-click.position.x,sp.y-click.position.y);
+        if(d<bestD){ bestD=d; best=t; }
+      }
+      if(best) selectTrain(best.id,false);
+    }
   },Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  if(IS_TOUCH){
+    const cv=viewer.scene.canvas; let t0=0,sx=0,sy=0;
+    cv.addEventListener("touchstart",e=>{ if(e.touches.length===1){ t0=Date.now(); sx=e.touches[0].clientX; sy=e.touches[0].clientY; } },{passive:true});
+    cv.addEventListener("touchend",e=>{
+      if(Date.now()-t0>350||!e.changedTouches.length) return;
+      const x=e.changedTouches[0].clientX,y=e.changedTouches[0].clientY;
+      if(Math.hypot(x-sx,y-sy)>12) return; // it was a pan/pinch, not a tap
+      let best=null,bestD=48;
+      for(const t of TRAINS){
+        if(!isVisible(t)) continue;
+        const h=headPos(t);
+        const sp=Cesium.SceneTransforms.worldToWindowCoordinates(viewer.scene,
+          Cesium.Cartesian3.fromDegrees(h.lon,h.lat,500));
+        if(!sp) continue;
+        const d=Math.hypot(sp.x-x,sp.y-y);
+        if(d<bestD){ bestD=d; best=t; }
+      }
+      if(best) selectTrain(best.id,false);
+    },{passive:true});
+  }
   let hoverTick=0;
   handler.setInputAction(move=>{
     if(++hoverTick%4) return;
@@ -1465,13 +1567,13 @@ function updateTrains3d(){
   /* Consists: selected always; nearby only when zoomed in */
   const viewScaleKm=Math.max(0.03,h/1000*0.03);
   const showConsists=h<700000;
-  const trains=showConsists?nearbyTrains(13):(sel?[sel]:[]);
+  const trains=showConsists?nearbyTrains(IS_PHONE?5:13):(sel?[sel]:[]);
   const showModels=h<30000;
   consistPool.forEach((cars,slot)=>{
     const t=trains[slot];
     const mcars=modelPool[slot]||[];
     if(!t){ cars.forEach(e=>e.show=false); mcars.forEach(e=>e.show=false); return; }
-    const modelFile=(showModels&&slot<8)?modelForTrain(t):null;
+    const modelFile=(showModels&&slot<(IS_PHONE?3:8))?modelForTrain(t):null;
     if(modelFile){
       // Real-meter GLB consist: ~18.5 m car spacing, scale 1 (no exaggeration)
       const pts=consistPoints(t,0.0185,18);
@@ -1540,7 +1642,7 @@ function consistGeoJSON(){
     const b=map.getBounds();
     const near=TRAINS.filter(t=>isVisible(t)&&t!==sel).filter(t=>{
       const h=headPos(t); return h.lon>b.getWest()&&h.lon<b.getEast()&&h.lat>b.getSouth()&&h.lat<b.getNorth();
-    }).slice(0,11);
+    }).slice(0,IS_PHONE?5:11);
     trains=trains.concat(near);
   }
   for(const t of trains){
@@ -1555,7 +1657,7 @@ function consistGeoJSON(){
 }
 function initMapLibre(){
   if(map||typeof maplibregl==="undefined") return;
-  map=new maplibregl.Map({container:"map2d",center:[16,30],zoom:2.2,attributionControl:{compact:true},
+  map=new maplibregl.Map({container:"map2d",center:[16,30],zoom:2.2,attributionControl:{compact:true},pixelRatio:Math.min(window.devicePixelRatio||1,IS_PHONE?2:2.5),
     style:{version:8,glyphs:"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
       sources:{
         sat:{type:"raster",tiles:[TILES.esri.url],tileSize:256,maxzoom:18,attribution:TILES.esri.credit},
@@ -1613,6 +1715,20 @@ function initMapLibre(){
   });
   for(const layer of ["head-points","car-points","consist-line"])
     map.on("click",layer,e=>{ const f=e.features&&e.features[0]; if(f) selectTrain(f.properties.id,false); });
+  if(IS_TOUCH) map.on("click",e=>{ // 48px finger hit box around the tap
+    const r=24, box=[[e.point.x-r,e.point.y-r],[e.point.x+r,e.point.y+r]];
+    const feats=map.queryRenderedFeatures(box,{layers:["head-points","car-points","consist-line"]});
+    if(feats.length){
+      let best=feats[0],bestD=1e9;
+      for(const f of feats){
+        if(f.geometry.type!=="Point") continue;
+        const p=map.project(f.geometry.coordinates);
+        const d=Math.hypot(p.x-e.point.x,p.y-e.point.y);
+        if(d<bestD){ bestD=d; best=f; }
+      }
+      if(best.properties.id) selectTrain(best.properties.id,false);
+    }
+  });
   map.on("mousemove","corridor-line",e=>{
     const f=e.features&&e.features[0],tip=$("tooltip"); if(!f) return;
     tip.style.display="block"; tip.style.left=(e.originalEvent.clientX+14)+"px";
@@ -1718,6 +1834,9 @@ function selectTrain(id,zoomTo){
       '<div class="'+(i<stopIdx?"done":i===stopIdx?"next":"")+'">'+(i===stopIdx?"▸ ":"· ")+s+"</div>").join("")+"</div>":"")+
     '<button id="followBtn" class="'+(state.follow?"on":"")+'">'+
       (state.follow?"Following — tap to release":"Lock camera to train")+"</button>";
+  $("inspector").insertAdjacentHTML("afterbegin",'<button class="sheetClose" id="inspClose" aria-label="Close">✕</button>');
+  $("inspClose").onclick=()=>{ $("inspector").classList.add("hidden"); state.selected=null; state.follow=false; };
+  if(IS_PHONE) $("filters").classList.add("hidden");
   $("inspector").classList.remove("hidden");
   $("followBtn").onclick=()=>{ state.follow=!state.follow; selectTrain(id,false); };
   if(zoomTo){ const h=headPos(t); setView(h.lon,h.lat,Math.max(getView().zoom,8.5),true); }
@@ -1728,7 +1847,7 @@ $("search").addEventListener("change",e=>{
   const fields=t=>[t.id,t.name,t.operator,t.service,t.origin,t.destination,t.country,t.profile.stock,...(t.stops||[])];
   const t=TRAINS.find(t=>fields(t).some(s=>String(s).toLowerCase()===q))||
           TRAINS.find(t=>fields(t).some(s=>String(s).toLowerCase().includes(q)));
-  if(t) selectTrain(t.id,true);
+  if(t){ selectTrain(t.id,true); if(IS_PHONE) e.target.blur(); }
 });
 $("modeSeg").addEventListener("click",e=>{
   const b=e.target.closest("button"); if(!b||b.dataset.mode===state.mode) return;
@@ -1748,7 +1867,22 @@ $("baseSeg").addEventListener("click",e=>{
   [...$("baseSeg").children].forEach(x=>x.classList.toggle("on",x===b));
   applyBase3d(); applyBase2d();
 });
-$("filterBtn").onclick=()=>$("filters").classList.toggle("hidden");
+$("filterBtn").onclick=()=>{ const f=$("filters"); f.classList.toggle("hidden");
+  if(IS_PHONE&&!f.classList.contains("hidden")) $("inspector").classList.add("hidden"); };
+if(IS_PHONE){
+  // topbar has backdrop-filter, which would trap position:fixed children:
+  // move the thumb dock to <body> so it really pins to the screen bottom.
+  for(const id of ["modeSeg","baseSeg","filterBtn"]) document.body.appendChild($(id));
+  $("filters").classList.add("hidden"); // phones start with the globe, not a sheet
+  document.querySelector('#modeSeg [data-mode="3d"]').textContent="3D";
+  document.querySelector('#modeSeg [data-mode="2d"]').textContent="2D";
+  document.querySelector('#baseSeg [data-base="sat"]').textContent="Satellite";
+  document.querySelector('#baseSeg [data-base="black"]').textContent="Black";
+  $("filters").insertAdjacentHTML("afterbegin",'<button class="sheetClose" id="filtClose" aria-label="Close">✕</button>');
+  $("filtClose").onclick=()=>$("filters").classList.add("hidden");
+  // hero inspector would cover the globe on load: start closed on phones
+  $("inspector").classList.add("hidden");
+}
 function readFilters(){
   state.filters={passenger:$("fPassenger").checked,freight:$("fFreight").checked,
     liveOnly:$("fLiveOnly").checked,operator:$("fOperator").value,cls:$("fClass").value,
@@ -1822,7 +1956,7 @@ function frame(now){
     const t=TRAINS.find(x=>x.id===state.selected);
     if(t){ const h=headPos(t); setView(h.lon,h.lat,getView().zoom,false); }
   }
-  if(state.mode==="3d"){ if(now-last3dUpdate>200){ last3dUpdate=now; updateTrains3d(); } }
+  if(state.mode==="3d"){ if(now-last3dUpdate>(IS_PHONE?400:200)){ last3dUpdate=now; updateTrains3d(); } }
   else updateTrains2d(false);
   if(now-lastCounter>2000){ lastCounter=now; updateCounter();
     const el=$("inspPos"), t=TRAINS.find(x=>x.id===state.selected);
@@ -1837,7 +1971,7 @@ if(typeof Cesium==="undefined"){
 } else {
   initCesium();
   const hero=TRAINS.find(t=>t.country==="IT"&&t.service==="Frecciarossa");
-  if(hero) selectTrain(hero.id,false);
+  if(hero&&!IS_PHONE) selectTrain(hero.id,false); // phones: globe first, no sheet covering it
   setTimeout(hideLoading,900);
 }
 // Clock/animation + live feeds run regardless of the 3D CDN: train
@@ -1854,6 +1988,11 @@ if(wBtn) wBtn.onclick=()=>{ const v=(wIn.value||"").trim().replace(/\/+$/,"");
 refreshWorker(); refreshWorkerOthers();
 setInterval(refreshWorker,15000);       // Italy batch rotation
 setInterval(refreshWorkerOthers,20000); // other countries, 3 per tick
+let resizeT=null;
+addEventListener("resize",()=>{ clearTimeout(resizeT); resizeT=setTimeout(()=>{
+  if(viewer) viewer.resize(); if(map) map.resize(); },150); });
+addEventListener("orientationchange",()=>setTimeout(()=>{
+  if(viewer) viewer.resize(); if(map) map.resize(); },300));
 window.GR={state,TRAINS,CORRIDORS,FEED_STATUS,selectTrain,setView,getView,headPos,visibleTrains,
   setTimeScale,timeScale:()=>timeScale,stockAudit,modelForTrain,modelPool:()=>modelPool,cameraHeight,simNowMs,updateScheduledPositions,spacingKmFor,
   counts(){ const byRegion={},byCountry={};
