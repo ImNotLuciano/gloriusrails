@@ -145,3 +145,24 @@ dot on the map. France scheduled trains hide when SNCF live ≥25
   (corridor network at globe zoom). Tram/metro/light-rail never drawn.
   ORM-vector tiles still 403 until referer allowlisted
   (ORM_ALLOWLIST_ISSUE.md); switch is then a small change. Worker unchanged.
+
+## 2026-12-26 dedupe / wagon level / 3D World visibility
+- Live replaces scheduled: recomputeDedupe() hides scheduled twins by
+  same country+train number, operator+class live coverage (>=20 live or
+  >=12 & >=25% of scheduled), country class coverage, and 2.5 km
+  proximity one-to-one. Worker FR/FB/FA names now classed highspeed.
+  Verified real feeds: ~1,228-1,344 scheduled hidden; Trenitalia/Italo
+  scheduled gone behind live, Trenord/Mercitalia/private scheduled stay;
+  Renfe Cercanias live does not hide AVE scheduled.
+- Wagons floating root cause: per-car scene-height sampling poisoned
+  cache with 0 for most cars while a few got real elevation. Now level 0
+  exactly for every car bottom on ellipsoid globe; with Google tiles,
+  whole-consist batch sampling + median/slope smoothing + pitch.
+  Measured Frecciarossa/freight car bottoms all 0 (legacy -0.03 origin).
+- 3D World was invisible: button unpositioned on phones, mode switch
+  reset zoom to globe, apply ran before MapLibre load. Now prominent
+  "🌍 Enable 3D World" (desktop topbar + mobile thumb dock), style.load
+  ready + retry, satellite forced, fly to selected train/Torino zoom15
+  pitch60, buildings minzoom12/forest11. Verified Torino/Paris/NYC +
+  mobile 390x844 (108 buildings rendered, 0 page errors). Free OSM
+  buildings/forest/terrain; Google photorealistic still needs his key.

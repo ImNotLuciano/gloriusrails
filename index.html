@@ -60,6 +60,9 @@
   #followBtn{width:100%;margin-top:14px;padding:11px;border-radius:11px;border:0;background:#f4f6f8;color:#000;font-weight:800;font-size:14px;cursor:pointer}
   #followBtn.on{background:#ff3b30;color:#fff}
   #stationBtn.on{background:#34c759;color:#03150a;border-color:#34c759}
+  #buildingsBtn{background:linear-gradient(135deg,#0a84ff,#34c759);color:#fff;border-color:rgba(255,255,255,.55);font-weight:800;box-shadow:0 6px 22px rgba(10,132,255,.45)}
+  #buildingsBtn.on{background:linear-gradient(135deg,#ff9f0a,#ff3b30);color:#fff}
+  #worldToast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:13;padding:10px 16px;border-radius:999px;font-size:13px;font-weight:700;display:none;max-width:94vw;text-align:center}
   #ttBtn{width:100%;margin-top:10px;padding:11px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--txt);font-weight:800;font-size:14px;cursor:pointer}
   .ttable{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
   .ttable th{color:var(--mut);text-align:left;font-weight:600;padding:4px 4px;border-bottom:1px solid var(--line)}
@@ -88,13 +91,14 @@
     #counter{font-size:11px;padding:5px 9px;margin-left:auto;max-width:58vw;overflow:hidden;text-overflow:ellipsis}
     #search{order:3;flex:1 1 100%;min-width:0;min-height:44px;font-size:16px;padding:10px 12px;border-radius:12px}
     /* thumb dock: mode / base / filters pinned bottom */
-    #modeSeg,#baseSeg,#filterBtn,#stationBtn{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));z-index:11;
+    #modeSeg,#baseSeg,#filterBtn,#stationBtn,#buildingsBtn{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));z-index:11;
       background:var(--glass2);backdrop-filter:blur(18px) saturate(150%);-webkit-backdrop-filter:blur(18px) saturate(150%);
       border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55)}
     #modeSeg{left:calc(8px + env(safe-area-inset-left))}
     #baseSeg{left:50%;transform:translateX(-50%)}
     #filterBtn{right:calc(8px + env(safe-area-inset-right));min-height:48px;padding:10px 14px;font-size:14px}
     #stationBtn{right:calc(8px + env(safe-area-inset-right));bottom:calc(66px + env(safe-area-inset-bottom));min-height:48px;padding:10px 14px;font-size:14px}
+    #buildingsBtn{left:calc(8px + env(safe-area-inset-left));bottom:calc(66px + env(safe-area-inset-bottom));min-height:48px;padding:10px 14px;font-size:14px;z-index:11}
     .seg button{min-height:48px;padding:10px 12px;font-size:14px}
     #jumpbar{bottom:calc(124px + env(safe-area-inset-bottom));left:8px;right:8px;transform:none;max-width:none;
       justify-content:flex-start;padding:4px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
@@ -151,7 +155,7 @@
   <div class="seg" id="modeSeg"><button data-mode="3d" class="on">3D Globe</button><button data-mode="2d">2D Map</button></div>
   <div class="seg" id="baseSeg"><button data-base="sat" class="on">Satellite</button><button data-base="black">Black Classic</button></div>
   <button class="btn" id="filterBtn">Filters</button>
-  <button class="btn" id="buildingsBtn" aria-pressed="false" title="Tilted 3D with buildings, forest canopy and terrain (free OSM/DEM); Google Photorealistic if you add a key in Filters">🏙 3D Buildings</button>
+  <button class="btn" id="buildingsBtn" aria-pressed="false" title="Google-Earth-style tilted 3D world: satellite + 3D buildings, forest canopy and terrain (free OSM/DEM); Google Photorealistic if you add a key in Filters">🌍 Enable 3D World</button>
   <button class="btn" id="stationBtn" aria-pressed="false" title="Show/hide station icons worldwide">🚉 Stations</button>
 </header>
 
@@ -187,7 +191,7 @@
   <div class="flabel" style="margin-top:12px">Google Photorealistic 3D Tiles key (optional)</div>
   <input id="googleKey" placeholder="AIza… (your key, stored only in this browser)" style="width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--glass2);color:var(--txt)">
   <button class="btn" id="googleSave" style="margin-top:6px;width:100%">Enable Google 3D (needs billing on your Google account)</button>
-  <div style="font-size:11px;opacity:.75;margin-top:4px">Without a key, 🏙 3D Buildings uses free OSM building extrusions + forest canopy + DEM terrain. Trees/buildings are OSM-derived, not photorealistic — never faked as Google.</div>
+  <div style="font-size:11px;opacity:.75;margin-top:4px">Without a key, 🌍 Enable 3D World uses free OSM building extrusions + forest canopy + DEM terrain. Trees/buildings are OSM-derived, not photorealistic — never faked as Google.</div>
   <div id="feedstatus">Real feeds: connecting…</div>
   <div id="selftest">Rail-only filter self-test running…</div>
 </aside>
@@ -202,6 +206,7 @@
 </div>
 <div id="hint" class="glass">Drag to rotate · scroll to zoom · click any train dot<br>Satellite/Dark © Esri · Tracks (railway only, no tram/metro): Data © OpenStreetMap contributors · OpenFreeMap, style after OpenRailwayMap</div>
 <div id="jumpbar"></div>
+<div id="worldToast" class="glass"></div>
 <div id="tooltip" class="glass"></div>
 
 <script>window.CESIUM_BASE_URL="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/";</script>
@@ -1551,7 +1556,7 @@ async function fetchWorkerCountry(base,cc,batch){
     const lt=liveTrain({id:"LIVE-WORKER-"+t.id, feedKey:"worker-"+t.country,
       name:t.name||t.id, country:t.country, operator:t.operator||"—",
       service:t.service||"Live service", type:"passenger", mode:"intercity",
-      cls:/AV|Frecciarossa|Italo/.test(t.operator||"")?"highspeed":"mainline",
+      cls:/\b(FR|FB|FA|AV|TGV|ICE|AVE|OUIGO)\b|Frecciarossa|Frecciargento|Italo/.test((t.operator||"")+" "+(t.service||"")+" "+(t.name||""))?"highspeed":"mainline",
       lat:t.lat, lon:t.lon, heading:t.heading||0, speed:t.speed||0,
       delay:t.delay||0, confidence:t.positionType==="gps"?94:78,
       origin:t.origin||"—", destination:t.destination||"—", stops:t.stops||[],
@@ -1581,7 +1586,7 @@ async function refreshWorker(){
     WORKER_STATUS.state="error"; WORKER_STATUS.error=String(e.message||e);
     WORKER_STATUS.at=new Date();
   }
-  syncWorkerTrains();
+  syncWorkerTrains(); recomputeDedupe(true);
   updateFeedStatus(); updateCounter(); rebuildFilterOptions();
   workerBusy=false;
 }
@@ -1595,7 +1600,7 @@ async function refreshWorkerOthers(){
     const cc=WORKER_OTHER_COUNTRIES[workerOtherIdx++%WORKER_OTHER_COUNTRIES.length];
     try{ await fetchWorkerCountry(base,cc); }catch(e){ /* status panel shows adapter error */ }
   }
-  syncWorkerTrains();
+  syncWorkerTrains(); recomputeDedupe(true);
   updateFeedStatus(); updateCounter(); rebuildFilterOptions();
 }
 const LIVE_FEEDS=[
@@ -1645,7 +1650,7 @@ async function refreshLiveFeeds(){
   // delayed/blocked every feed after it and the map looked dead.
   await Promise.allSettled(LIVE_FEEDS.map(([key,label,fn])=>
     refreshOneFeed(key,label,fn).then(()=>{ updateFeedStatus(); updateCounter(); })));
-  liveRefreshBusy=false;
+  liveRefreshBusy=false; recomputeDedupe(true);
   updateFeedStatus(); updateCounter(); rebuildFilterOptions();
 }
 function updateFeedStatus(){
@@ -1682,9 +1687,94 @@ const IS_TOUCH=matchMedia("(pointer:coarse)").matches;
 const state={mode:"3d",base:"sat",railLines:true,buildings3d:false,selected:null,follow:false,showStations:false,
   filters:{passenger:true,freight:true,liveOnly:false,operator:"",cls:"",country:"",region:""}};
 const $=id=>document.getElementById(id);
+/* ===== LIVE REPLACES SCHEDULED (no doubled trains) =====
+   Scheduled trains are pattern estimates. Where a real live feed covers
+   the same service, the estimate must disappear:
+   1) same country + train number as a live train;
+   2) operator+class coverage: live feed for that operator/class in
+      that country is substantial (>=12 live and >=25% of scheduled,
+      or >=20) — Renfe Cercanias live does not hide AVE scheduled;
+   3) class coverage: live >=40 and >=50% of scheduled same country+
+      type+class (e.g. SNCF high-speed);
+   4) proximity: a scheduled dot within 2.5 km of a live dot of the same
+      country+type (greedy one-to-one, closest pairs first).
+   Freight scheduled trains only hide behind live freight. Scheduled
+   trains stay where no live feed covers them (private operators etc.). */
+const DEDUPE_STATS={hidden:0,byNumber:0,byOperator:0,byClass:0,byProximity:0,at:null};
+function normOperator(o){
+  let x=String(o||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  x=x.replace(/\b(regional[ei]?|intercity|av|alta velocita|long distance|passenger|railways?|railroad)\b/g," ");
+  x=x.replace(/[^a-z0-9]+/g," ").trim();
+  const alias={"trenitalia":"trenitalia","italo":"italo","sncf":"sncf","amtrak":"amtrak","vr":"vr",
+    "vy":"vy","sj norge":"sj norge","flytoget":"flytoget","sncb nmbs":"sncb","nmbs sncb":"sncb",
+    "sbb":"sbb","sbb cff ffs":"sbb","renfe":"renfe","renfe cercanias":"renfe","via rail":"via",
+    "long island rail road":"lirr","metro north railroad":"mnr","obb":"obb","deutsche bahn":"db"};
+  if(alias[x]) return alias[x];
+  if(x.startsWith("trenitalia")) return "trenitalia";
+  if(x.startsWith("sncf")) return "sncf";
+  if(x.startsWith("renfe")) return "renfe";
+  return x;
+}
+function trainNumber(t){
+  const m=String(t.name||"").match(/(\d{2,6})\s*$/);
+  return m?m[1].replace(/^0+/,""):"";
+}
+let _dedupeAt=0;
+function recomputeDedupe(force){
+  const now=Date.now();
+  if(!force&&now-_dedupeAt<8000) return DEDUPE_STATS;
+  _dedupeAt=now;
+  const live=TRAINS.filter(t=>t.live&&isFinite(t.lat)&&isFinite(t.lon));
+  const sched=TRAINS.filter(t=>!t.live);
+  for(const t of sched){ t._dupHidden=false; t._dupReason=""; }
+  const stats={hidden:0,byNumber:0,byOperator:0,byClass:0,byProximity:0,at:new Date().toISOString()};
+  if(!live.length){ Object.assign(DEDUPE_STATS,stats); return stats; }
+  const liveNums=new Set(live.map(t=>t.country+"|"+trainNumber(t)).filter(k=>!k.endsWith("|")));
+  const count=(list,keyFn)=>{ const m=new Map();
+    for(const t of list){ const k=keyFn(t); m.set(k,(m.get(k)||0)+1); } return m; };
+  const opKey=t=>t.country+"|"+normOperator(t.operator)+"|"+t.type+"|"+t.cls;
+  const clsKey=t=>t.country+"|"+t.type+"|"+t.cls;
+  const liveOp=count(live,opKey), schedOp=count(sched,opKey);
+  const liveCls=count(live,clsKey), schedCls=count(sched,clsKey);
+  const coveredOp=new Set(), coveredCls=new Set();
+  for(const [k,n] of liveOp){ const sn=schedOp.get(k)||0;
+    if(sn&&(n>=20||(n>=12&&n>=0.25*sn))) coveredOp.add(k); }
+  for(const [k,n] of liveCls){ const sn=schedCls.get(k)||0;
+    if(sn&&n>=40&&n>=0.5*sn) coveredCls.add(k); }
+  for(const t of sched){
+    const num=trainNumber(t);
+    if(num&&liveNums.has(t.country+"|"+num)){ t._dupHidden=true; t._dupReason="same train number live"; stats.byNumber++; }
+    else if(coveredOp.has(opKey(t))){ t._dupHidden=true; t._dupReason="operator live-covered"; stats.byOperator++; }
+    else if(coveredCls.has(clsKey(t))){ t._dupHidden=true; t._dupReason="class live-covered"; stats.byClass++; }
+  }
+  // Proximity one-to-one for the rest (grid on live heads)
+  const grid=new Map();
+  for(const t of live){ const h=headPos(t);
+    const key=t.country+"|"+t.type+"|"+Math.floor(h.lat*4)+":"+Math.floor(h.lon*4);
+    if(!grid.has(key)) grid.set(key,{list:[],used:new Set()});
+    grid.get(key).list.push({t,lat:h.lat,lon:h.lon}); }
+  const pairs=[];
+  for(const t of sched){ if(t._dupHidden) continue;
+    const h=headPos(t);
+    for(let gx=-1;gx<=1;gx++) for(let gy=-1;gy<=1;gy++){
+      const cell=grid.get(t.country+"|"+t.type+"|"+(Math.floor(h.lat*4)+gx)+":"+(Math.floor(h.lon*4)+gy));
+      if(!cell) continue;
+      for(const e of cell.list){ const d=haversine([h.lat,h.lon],[e.lat,e.lon]);
+        if(d<=2.5) pairs.push([d,t,e,cell]); } } }
+  pairs.sort((a,b)=>a[0]-b[0]);
+  const usedSched=new Set();
+  for(const [d,t,e,cell] of pairs){
+    if(usedSched.has(t.id)||cell.used.has(e.t.id)) continue;
+    usedSched.add(t.id); cell.used.add(e.t.id);
+    t._dupHidden=true; t._dupReason="live train "+d.toFixed(1)+" km away"; stats.byProximity++;
+  }
+  stats.hidden=sched.filter(t=>t._dupHidden).length;
+  Object.assign(DEDUPE_STATS,stats);
+  return stats;
+}
 function isVisible(t){
   const f=state.filters;
-  if(!t.live && (WORKER_LIVE_COUNTRIES.has(t.country)||(t.country==="FR"&&FEED_STATUS.sncf&&FEED_STATUS.sncf.ok&&FEED_STATUS.sncf.count>=25))) return false; // real live replaces estimated
+  if(!t.live && t._dupHidden) return false; // real live replaces estimated twin
   return (t.type==="passenger"?f.passenger:f.freight) && (!f.liveOnly||t.live) &&
     (!f.operator||t.operator===f.operator) && (!f.cls||t.cls===f.cls) &&
     (!f.country||t.country===f.country) && (!f.region||t.region===f.region);
@@ -1699,7 +1789,8 @@ function updateCounter(){
     : "🚆 "+TRAINS.length.toLocaleString()+" trains tracked · 🟢 "+live.toLocaleString()+
       " LIVE"+(itLive?" (🇮🇹 IT live "+itLive.toLocaleString()+")":"")+
       " · 🟡 "+(TRAINS.length-live).toLocaleString()+" SCHEDULED (EST.) · showing "+visibleTrains().length.toLocaleString();
-  $("counter").title="Corridors: "+CORRIDORS.length+" · FPS ~"+Math.round(fpsEMA);
+  $("counter").title="Corridors: "+CORRIDORS.length+" · FPS ~"+Math.round(fpsEMA)+
+    " · "+DEDUPE_STATS.hidden+" scheduled twins hidden behind live trains";
 }
 function rebuildFilterOptions(){
   const fill=(id,values,allLabel)=>{
@@ -1781,9 +1872,9 @@ const MODEL_AXIS_FIX=(()=>{ // built lazily once Cesium exists
     return q;
   };
 })();
-function modelOrientation(position,headingRad){
+function modelOrientation(position,headingRad,pitchRad){
   const q=Cesium.Transforms.headingPitchRollQuaternion(position,
-    new Cesium.HeadingPitchRoll(headingRad,0,0));
+    new Cesium.HeadingPitchRoll(headingRad,pitchRad||0,0));
   return Cesium.Quaternion.multiply(q,MODEL_AXIS_FIX(),new Cesium.Quaternion());
 }
 function cesiumProvider(src){
@@ -2020,21 +2111,52 @@ function drawRail3d(paths){
    when enabled, ellipsoid otherwise) with a small cache; models sit ON
    the track, never floating/sinking. Async refine, sync fallback 0. */
 const _heightCache=new Map(); let _heightSampling=false;
+let googleTileset=null; // set when Google Photorealistic 3D is enabled
+/* Level 0 rule: without Google tiles the Cesium globe/imagery/track
+   lines all sit on the ellipsoid (height 0), so every car bottom is
+   EXACTLY 0 — sampling scene height per car poisoned the cache with 0
+   for most cars while a few got real elevation, making some wagons
+   float and others sink. With Google tiles, heights are batch-sampled
+   for the whole consist at once, median/slope smoothed so no single
+   wagon sits on a roof, and unresolved cars share the consist height. */
 function trackHeight(lat,lon){
-  const key=lat.toFixed(4)+":"+lon.toFixed(4);
-  const hit=_heightCache.get(key);
-  if(hit!==undefined) return hit;
-  _heightCache.set(key,0);
-  if(viewer&&!_heightSampling&&viewer.scene.sampleHeightSupported){
-    _heightSampling=true;
-    const carto=Cesium.Cartographic.fromDegrees(lon,lat);
-    viewer.scene.sampleHeightMostDetailed([carto]).then(res=>{
-      if(res[0]&&isFinite(res[0].height)) _heightCache.set(key,res[0].height);
-      _heightSampling=false;
-    }).catch(()=>{_heightSampling=false;});
-  }
-  if(_heightCache.size>4000) _heightCache.clear();
-  return 0;
+  if(!googleTileset) return 0;
+  const hit=_heightCache.get(lat.toFixed(4)+":"+lon.toFixed(4));
+  return hit!==undefined?hit:null;
+}
+function consistHeights(pts,spacingKm){
+  if(!googleTileset) return pts.map(()=>0);
+  const hs=pts.map(p=>trackHeight(p.lat,p.lon));
+  const known=hs.filter(h=>h!==null);
+  if(known.length<pts.length) queueHeightSample(pts);
+  const fill=known.length?known.slice().sort((a,b)=>a-b)[Math.floor(known.length/2)]:0;
+  const out=hs.map(h=>h===null?fill:h);
+  // median-of-3 then clamp gradient to 3.5% (railway, not rooftops)
+  for(let i=1;i<out.length-1;i++)
+    out[i]=[out[i-1],out[i],out[i+1]].sort((a,b)=>a-b)[1];
+  const maxStep=Math.max(0.5,(spacingKm||0.025)*1000*0.035);
+  for(let i=1;i<out.length;i++)
+    out[i]=Math.max(out[i-1]-maxStep,Math.min(out[i-1]+maxStep,out[i]));
+  for(let i=out.length-2;i>=0;i--)
+    out[i]=Math.max(out[i+1]-maxStep,Math.min(out[i+1]+maxStep,out[i]));
+  return out;
+}
+function queueHeightSample(pts){
+  if(_heightSampling||!viewer||!viewer.scene.sampleHeightSupported) return;
+  _heightSampling=true;
+  const cartos=pts.map(p=>Cesium.Cartographic.fromDegrees(p.lon,p.lat));
+  viewer.scene.sampleHeightMostDetailed(cartos).then(res=>{
+    res.forEach((r,i)=>{ if(r&&isFinite(r.height))
+      _heightCache.set(pts[i].lat.toFixed(4)+":"+pts[i].lon.toFixed(4),r.height); });
+    if(_heightCache.size>6000) _heightCache.clear();
+    _heightSampling=false;
+  }).catch(()=>{_heightSampling=false;});
+}
+function carPitchDeg(heights,i,spacingKm){
+  if(!googleTileset||heights.length<2) return 0;
+  const a=heights[Math.max(0,i-1)],b=heights[Math.min(heights.length-1,i+1)];
+  const run=Math.max(10,(spacingKm||0.025)*1000*(Math.min(heights.length-1,i+1)-Math.max(0,i-1)));
+  return Math.atan2(a-b,run); // nose-up when track rises ahead (cars trail backwards)
 }
 function cameraHeight(){ return viewer?viewer.camera.positionCartographic.height:20500000; }
 function nearbyTrains(maxN){
@@ -2087,6 +2209,7 @@ function updateTrains3d(){
       // Real-meter GLB consist: ~18.5 m car spacing, scale 1 (no exaggeration)
       const f=GR_FLEET.F[modelFile];
       const pts=consistPoints(t,f[2]/1000,18);
+      const heights=consistHeights(pts,f[2]/1000);
       cars.forEach(e=>e.show=false);
       mcars.forEach((e,i)=>{
         if(i>=pts.length){ e.show=false; return; }
@@ -2094,12 +2217,12 @@ function updateTrains3d(){
         const last=i===pts.length-1;
         const uri=GR_FLEET.uri(modelFile,f[5]==="L"?(i===0?"end":"mid"):(i===0||last)?"end":(i===1||i===pts.length-2)?"panto":"mid");
         if(e._modelUri!==uri){ e.model.uri=new Cesium.ConstantProperty(uri); e._modelUri=uri; }
-        e.show=true; e._trainId=t.id;
-        e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,trackHeight(p.lat,p.lon));
+        e.show=true; e._trainId=t.id; e._bottomHeight=heights[i];
+        e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,heights[i]); // model origin = rail level (y=0 wheels)
         const heading=t.corridorId?(t.dir>0?p.bearing:p.bearing+Math.PI):p.bearing;
         // Cesium points glTF +Z east at heading 0; the last cab car faces backwards
         e.orientation=Cesium.Transforms.headingPitchRollQuaternion(e.position.getValue(Cesium.JulianDate.now()),
-          new Cesium.HeadingPitchRoll(heading-Math.PI/2+(last&&i>0?Math.PI:0),0,0));
+          new Cesium.HeadingPitchRoll(heading-Math.PI/2+(last&&i>0?Math.PI:0),carPitchDeg(heights,i,f[2]/1000),0));
       });
       return;
     }
@@ -2107,6 +2230,7 @@ function updateTrains3d(){
     const legacyFile=(showModels&&slot<(IS_PHONE?3:8))?modelForTrain(t):null;
     if(legacyFile){
       const pts=consistPoints(t,0.0185,18);
+      const heights=consistHeights(pts,0.0185);
       cars.forEach(e=>e.show=false);
       let any=false;
       mcars.forEach((e,i)=>{
@@ -2117,25 +2241,27 @@ function updateTrains3d(){
         if(!uri){ e.show=false; return; }
         any=true;
         if(e._modelUri!==uri){ e.model.uri=new Cesium.ConstantProperty(uri); e._modelUri=uri; }
-        e.show=true; e._trainId=t.id;
-        e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,trackHeight(p.lat,p.lon));
+        e.show=true; e._trainId=t.id; e._bottomHeight=heights[i];
+        e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,heights[i]-0.03); // pack rail_level_z=0, bbox min z=0.03
         const heading=t.corridorId?(t.dir>0?p.bearing:p.bearing+Math.PI):p.bearing;
-        e.orientation=modelOrientation(e.position.getValue(Cesium.JulianDate.now()),heading);
+        e.orientation=modelOrientation(e.position.getValue(Cesium.JulianDate.now()),heading,carPitchDeg(heights,i,0.0185));
       });
       if(any) return;
     }
     mcars.forEach(e=>e.show=false);
     const spacing=spacingKmFor(t,viewScaleKm);
     const pts=consistPoints(t,spacing,18);
+    const heights=consistHeights(pts,spacing);
     const carLenM=spacing*1000*0.92, carWM=Math.max(3,Math.min(carLenM*0.12,18)), carHM=Math.max(4,Math.min(carLenM*0.09,14));
     cars.forEach((e,i)=>{
       if(i>=pts.length){ e.show=false; return; }
       const p=pts[i], wagon=t.profile.carType==="wagon"&&i>0;
       e.show=true; e._trainId=t.id;
-      e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,trackHeight(p.lat,p.lon)+carHM/2);
+      e._bottomHeight=heights[i];
+      e.position=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,heights[i]+carHM/2);
       const heading=t.corridorId?(t.dir>0?p.bearing:p.bearing+Math.PI):p.bearing;
       e.orientation=Cesium.Transforms.headingPitchRollQuaternion(
-        e.position.getValue(Cesium.JulianDate.now()),new Cesium.HeadingPitchRoll(heading,0,0));
+        e.position.getValue(Cesium.JulianDate.now()),new Cesium.HeadingPitchRoll(heading,carPitchDeg(heights,i,spacing),0));
       e.box.dimensions=new Cesium.Cartesian3(carWM,carLenM,carHM);
       e.box.material=Cesium.Color.fromCssColorString(
         wagon?["#8a4b2a","#33526b","#5b6b3a","#6b3333"][i%4]:(i===0?t.profile.body:t.profile.accent==="#ffffff"?t.profile.body:t.profile.accent));
@@ -2236,14 +2362,14 @@ function initMapLibre(){
         // Forest canopy (OSM landcover=wood) + 3D buildings: hidden
         // until 🏙 3D Buildings is on; zoom-gated for performance.
         {id:"forest-3d",type:"fill-extrusion",source:"openfreemap","source-layer":"landcover",
-          minzoom:12,filter:["==",["get","class"],"wood"],
+          minzoom:11,filter:["==",["get","class"],"wood"],
           layout:{visibility:"none"},
           paint:{"fill-extrusion-color":"#2e6b34","fill-extrusion-height":9,
             "fill-extrusion-opacity":0.55}},
         {id:"buildings-3d",type:"fill-extrusion",source:"openfreemap","source-layer":"building",
-          minzoom:13,layout:{visibility:"none"},
+          minzoom:12,layout:{visibility:"none"},
           paint:{"fill-extrusion-color":["coalesce",["get","colour"],"#b8b0a4"],
-            "fill-extrusion-height":["coalesce",["get","render_height"],10],
+            "fill-extrusion-height":["*",["coalesce",["get","render_height"],12],1.2],
             "fill-extrusion-base":["coalesce",["get","render_min_height"],0],
             "fill-extrusion-opacity":0.92}},
         // Railway tracks ONLY (railway=rail): OSM data — the same data
@@ -2298,7 +2424,9 @@ function initMapLibre(){
       ]}});
   map.addControl(new maplibregl.NavigationControl({showCompass:true}),"bottom-right");
   map.addControl(new maplibregl.ScaleControl({unit:"metric"}),"bottom-left");
-  map.on("load",()=>{ mapReady=true; registerMapIcons(); applyBase2d(); applyRail2d(); applyStations2d(); updateTrains2d(true); });
+  const onMapReady=()=>{ if(mapReady) return; mapReady=true; registerMapIcons(); applyBase2d(); applyRail2d(); applyStations2d(); updateTrains2d(true); if(state.buildings3d) applyBuildings3d(true); };
+  map.on("style.load",onMapReady);
+  map.on("load",onMapReady);
   map.on("styledata",()=>{ registerMapIcons(); applyStations2d(); });
   map.on("click","clusters",e=>{
     const f=e.features&&e.features[0]; if(!f) return;
@@ -2512,7 +2640,8 @@ $("modeSeg").addEventListener("click",e=>{
   $("tooltip").style.display="none";
   if(state.mode==="2d"){ initMapLibre(); if(map) map.resize(); }
   else if(viewer) viewer.resize();
-  setTimeout(()=>setView(view.lon,view.lat,view.zoom,false),60);
+  if(!(state.buildings3d&&state.mode==="2d"))
+    setTimeout(()=>setView(view.lon,view.lat,view.zoom,false),60);
   updateTrains2d(true);
 });
 $("baseSeg").addEventListener("click",e=>{
@@ -2528,23 +2657,61 @@ $("stationBtn").onclick=()=>{
   $("stationBtn").textContent=state.showStations?"🚉 Stations ON ("+STATIONS.length.toLocaleString()+")":"🚉 Stations";
   applyStations3d(); applyStations2d();
 };
-function applyBuildings3d(){
-  const on=state.buildings3d;
-  $("buildingsBtn").classList.toggle("on",on);
-  $("buildingsBtn").setAttribute("aria-pressed",String(on));
-  if(on&&state.mode!=="2d") document.querySelector('#modeSeg [data-mode="2d"]').click();
-  if(map&&mapReady){
-    for(const id of ["buildings-3d","forest-3d"])
-      if(map.getLayer(id)) map.setLayoutProperty(id,"visibility",on?"visible":"none");
-    try{ if(on) map.setTerrain({source:"dem",exaggeration:1}); else map.setTerrain(null); }catch(e){}
-    map.easeTo({pitch:on?60:0,bearing:on?map.getBearing():0,duration:900});
-    if(on&&map.getZoom()<13) map.easeTo({zoom:14.5,duration:900});
-  }
+let _worldToastT=null;
+function worldToast(msg){
+  const el=$("worldToast"); el.textContent=msg; el.style.display="block";
+  clearTimeout(_worldToastT); _worldToastT=setTimeout(()=>el.style.display="none",6000);
 }
-$("buildingsBtn").onclick=()=>{ state.buildings3d=!state.buildings3d;
-  if(state.mode!=="2d"&&state.buildings3d){ initMapLibre(); }
-  setTimeout(applyBuildings3d,state.mode!=="2d"?350:0); };
-let googleTileset=null;
+function applyBuildings3d(fromLoad){
+  const on=state.buildings3d;
+  const btn=$("buildingsBtn");
+  btn.classList.toggle("on",on);
+  btn.setAttribute("aria-pressed",String(on));
+  btn.textContent=on?"🌍 3D World ON — tap to exit":"🌍 Enable 3D World";
+  if(!on){
+    if(map&&mapReady){
+      for(const id of ["buildings-3d","forest-3d"])
+        if(map.getLayer(id)) map.setLayoutProperty(id,"visibility","none");
+      try{ map.setTerrain(null); }catch(e){}
+      map.easeTo({pitch:0,duration:800});
+    }
+    worldToast("3D World off — flat map");
+    return;
+  }
+  // Satellite base reads best under 3D buildings/terrain.
+  if(state.base!=="sat") document.querySelector('#baseSeg [data-base="sat"]').click();
+  // The pitched building/terrain view is MapLibre: switch mode WITHOUT
+  // the mode handler resetting zoom to the globe view (that reset, plus
+  // applying before map load, is why 3D World appeared to do nothing).
+  if(state.mode!=="2d"){
+    const view=getView();
+    state._worldView=view;
+    document.querySelector('#modeSeg [data-mode="2d"]').click();
+  }
+  initMapLibre();
+  if(!map||!map.getLayer||!map.getLayer("buildings-3d")){
+    worldToast("🌍 Loading 3D World…");
+    let tries=0; const iv=setInterval(()=>{ tries++;
+      if(!state.buildings3d||tries>60){ clearInterval(iv); return; }
+      if(map&&map.getLayer&&map.getLayer("buildings-3d")){ clearInterval(iv); applyBuildings3d(true); }
+    },500);
+    return;
+  }
+  for(const id of ["buildings-3d","forest-3d"])
+    if(map.getLayer(id)) map.setLayoutProperty(id,"visibility","visible");
+  try{ map.setTerrain({source:"dem",exaggeration:1}); }catch(e){}
+  // Fly close + tilted: selected train first, else current view if
+  // already regional, else Torino (dense rail + buildings + Alps).
+  const sel=TRAINS.find(t=>t.id===state.selected);
+  let center,zoom=Math.max(map.getZoom(),15);
+  if(sel){ const h=headPos(sel); center=[h.lon,h.lat]; }
+  else if(state._worldView&&state._worldView.zoom>=9) center=[state._worldView.lon,state._worldView.lat];
+  else if(map.getZoom()>=11) center=map.getCenter().toArray();
+  else { center=[7.6869,45.0622]; zoom=15; } // Torino Porta Nuova
+  map.flyTo({center,zoom,pitch:60,bearing:-25,duration:fromLoad?600:2200,essential:true});
+  worldToast("🌍 3D World ON — OSM 3D buildings + forest + terrain on satellite (free; Google photorealistic needs your key in Filters)");
+}
+$("buildingsBtn").onclick=()=>{ state.buildings3d=!state.buildings3d; applyBuildings3d(false); };
 $("googleSave").onclick=async()=>{
   const key=$("googleKey").value.trim();
   if(!key){ alert("Paste your Google Maps API key first (Maps Tiles API enabled, billing on)."); return; }
@@ -2655,7 +2822,7 @@ function frame(now){
   }
   if(state.mode==="3d"){ if(now-last3dUpdate>(IS_PHONE?400:200)){ last3dUpdate=now; updateTrains3d(); } }
   else updateTrains2d(false);
-  if(now-lastCounter>2000){ lastCounter=now; updateCounter();
+  if(now-lastCounter>2000){ lastCounter=now; recomputeDedupe(false); updateCounter();
     const el=$("inspPos"), t=TRAINS.find(x=>x.id===state.selected);
     if(el&&t){ const hp=headPos(t); el.textContent=hp.lat.toFixed(4)+", "+hp.lon.toFixed(4); } }
   requestAnimationFrame(frame);
@@ -2691,7 +2858,7 @@ addEventListener("resize",()=>{ clearTimeout(resizeT); resizeT=setTimeout(()=>{
 addEventListener("orientationchange",()=>setTimeout(()=>{
   if(viewer) viewer.resize(); if(map) map.resize(); },300));
 window.GR={state,TRAINS,CORRIDORS,STATIONS,FEED_STATUS,selectTrain,setView,getView,headPos,visibleTrains,timetableRows,refreshLiveFeeds,
-  setTimeScale,timeScale:()=>timeScale,stockAudit,modelForTrain,modelPool:()=>modelPool,cameraHeight,simNowMs,updateScheduledPositions,spacingKmFor,
+  setTimeScale,timeScale:()=>timeScale,stockAudit,modelForTrain,modelPool:()=>modelPool,consistPool:()=>consistPool,cameraHeight,simNowMs,updateScheduledPositions,spacingKmFor,recomputeDedupe,DEDUPE_STATS,applyBuildings3d,consistHeights,trackHeight,
   counts(){ const byRegion={},byCountry={};
     for(const t of TRAINS){ byRegion[t.region]=(byRegion[t.region]||0)+1; byCountry[t.country]=(byCountry[t.country]||0)+1; }
     return {total:TRAINS.length,live:TRAINS.filter(t=>t.live).length,
