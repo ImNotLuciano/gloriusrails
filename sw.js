@@ -16,7 +16,7 @@
 const CACHE_VERSION = "gloriusrails-v1";
 const OWN_STATIC = new Set([
   "/", "/index.html", "/geometry.js", "/sncf-stops.js",
-  "/trains3d.js", "/models-data.js"
+  "/trains3d.js", "/models-data.js", "/mav-data.js"
 ]);
 const CDN_HOSTS = new Set(["cdn.jsdelivr.net", "unpkg.com"]);
 
@@ -35,6 +35,7 @@ self.addEventListener("install", event => {
       cache.add("./"),
       cache.add("geometry.js"),
       cache.add("sncf-stops.js"),
+      cache.add("mav-data.js"),
       cache.add("trains3d.js")
     ]))
   );

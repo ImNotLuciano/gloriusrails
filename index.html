@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://server.arcgisonline.com" crossorigin>
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
-<link rel="preconnect" href="https://gloriusrails.vogliosoldi10078.workers.dev" crossorigin>
+<link rel="preconnect" href="https://gloriusrails2.vogliosoldi10078.workers.dev" crossorigin>
 <link rel="dns-prefetch" href="https://unpkg.com">
 <link rel="dns-prefetch" href="https://api-v3.amtraker.com">
 <link rel="dns-prefetch" href="https://rata.digitraffic.fi">
@@ -219,7 +219,7 @@
   <div><span class="dot" style="background:#ff3b30"></span>High-speed line</div>
   <div><span class="dot" style="background:#ffd60a"></span>Mainline passenger</div>
   <div><span class="dot" style="background:#bf5af2"></span>Freight corridor</div>
-  <div><span class="badge live">LIVE</span> real feed &nbsp;<span class="badge sched">MODELLED</span> corridor pattern, not a published service</div>
+  <div><span class="badge live">LIVE</span> real feed &nbsp;<span class="badge sched">MODELLED</span> corridor pattern &nbsp;<span class="badge sched">SCHEDULED · MÁV</span> real HU timetable, interpolated, not live</div>
 </div>
 <div id="hint" class="glass">Drag to rotate · scroll to zoom · click any train dot<br>Satellite/Dark © Esri · Tracks (railway only, no tram/metro): Data © OpenStreetMap contributors · OpenFreeMap, style after OpenRailwayMap</div>
 <div id="jumpbar"></div>
@@ -283,11 +283,11 @@ const TILES = {
    ?worker=https://…workers.dev or Filters -> Backend Worker URL
    (saved in localStorage; clear the box to return to the default).
    Setup guide: BACKEND.md. Keys live only as Worker secrets. */
-const WORKER_URL = "https://gloriusrails.vogliosoldi10078.workers.dev"; // deployed 2026-12-26; override via ?worker= or Filters box
+const WORKER_URL = "https://gloriusrails2.vogliosoldi10078.workers.dev"; // NEW worker gloriusrails2 (old gloriusrails worker repurposed for BetterTPLmap 2026-12-28); override via ?worker= or Filters box
 function workerBase(){
   const q=new URLSearchParams(location.search).get("worker");
-  if(q){ try{localStorage.setItem("gr_worker",q);}catch(e){} return q.replace(/\/+$/,""); }
-  try{ const s=localStorage.getItem("gr_worker"); if(s) return s.replace(/\/+$/,""); }catch(e){}
+  if(q){ try{localStorage.setItem("gr_worker2",q);}catch(e){} return q.replace(/\/+$/,""); }
+  try{ const s=localStorage.getItem("gr_worker2"); if(s) return s.replace(/\/+$/,""); }catch(e){}
   return (WORKER_URL||"").replace(/\/+$/,"");
 }
 
@@ -316,6 +316,10 @@ function ensureGeometry(){
 function ensureSncfStops(){
   return window.GR_SNCF_STOPS?Promise.resolve()
     :loadScriptOnce("sncf-stops.js").then(()=>{ applySncfStops(); });
+}
+function ensureMavData(){
+  return window.MAV_DATA?Promise.resolve()
+    :loadScriptOnce("mav-data.js").then(()=>{ applyMavData(); });
 }
 function ensureFleet(){
   return window.GR_FLEET?Promise.resolve()
@@ -421,7 +425,7 @@ const OPERATOR_STYLE = {
   "VR":["#00a651","#ffffff","Sr3 + InterCity coaches",7],
   "PKP Intercity":["#1b4f9c","#e87722","ED250 Pendolino / EU07",7],
   "České dráhy":["#1b4f9c","#c8102e","Railjet / Pendolino",7],
-  "MÁV":["#0b6e4f","#ffffff","Flirt / IC coaches",6],
+  "MÁV":["#0b6e4f","#ffffff","Flirt / IC coaches",6],"GYSEV":["#1a7a4a","#ffd60a","FLIRT EMU / IC coaches",5],
   "CFR Călători":["#1b4f9c","#ffd200","Class 47 + coaches",6],
   "HŽ Putnički":["#1b4f9c","#c8102e","HŽ 7022 / coaches",4],
   "Hellenic Train":["#1b4f9c","#ffffff","Class 220 DMU",4],
@@ -471,7 +475,7 @@ const HS_STOCK={"Trenitalia":"Frecciarossa 1000 (ETR 1000)","Italo":"Italo EVO /
 const IC_STOCK={"Trenitalia":"E.464 + Intercity coaches","SNCF":"Coradia Liner / loco + coaches",
   "Deutsche Bahn":"IC2 / loco + IC coaches","Renfe":"Alvia S-130 / Talgo","CP":"Alfa Pendular / IC coaches",
   "SBB CFF FFS":"Giruno / IC2000 coaches","ÖBB":"Railjet","České dráhy":"Railjet / IC coaches",
-  "PKP Intercity":"EU07 + IC coaches","MÁV":"Vectron/431 + IC coaches","CFR Călători":"Class 47 + IC coaches",
+  "PKP Intercity":"EU07 + IC coaches","MÁV":"Vectron/431 + IC coaches","GYSEV":"Vectron/471 + IC coaches","CFR Călători":"Class 47 + IC coaches",
   "Amtrak":"Amtrak coaches (Amfleet / Superliner)","VIA Rail":"LRC / Siemens Venture coaches",
   "Indian Railways":"LHB coaches (WAP-7)","China State Railway":"CR coaches / Fuxing D-series",
   "JR East":"Limited Express EMU","JR West":"Limited Express EMU","JR Hokkaido":"KiHa 261 DMU",
@@ -504,7 +508,7 @@ const REG_STOCK={"Trenitalia":"Rock / Pop EMU","Trenord":"Caravaggio / TSR EMU",
   "SNCF":"TER EMU (Regiolis / Coradia)","Deutsche Bahn":"RE/RB EMU (Talent / Desiro HC)",
   "Renfe":"Cercanías / Media Distancia EMU","NS":"Sprinter SLT / SNG EMU","SNCB/NMBS":"AM80 / Desiro ML EMU",
   "SBB CFF FFS":"FLIRT / Domino EMU","ÖBB":"Cityjet EMU","DSB":"ER / IC3 DMU","SJ":"X50 EMU",
-  "Vy":"Class 75 FLIRT EMU","VR":"Sm4 EMU","MÁV":"FLIRT EMU","CFR Călători":"Siemens Desiro DMU / coaches",
+  "Vy":"Class 75 FLIRT EMU","VR":"Sm4 EMU","MÁV":"FLIRT EMU","GYSEV":"FLIRT EMU","CFR Călători":"Siemens Desiro DMU / coaches",
   "Amtrak":"Amtrak coaches (Amfleet)","Indian Railways":"MEMU / DEMU","China State Railway":"CRH EMU",
   "Pasažieru vilciens":"Škoda 16Ev EMU","Elron":"Stadler FLIRT EMU","HŽ Putnički":"HŽ 6112 EMU",
   "Ferrovie del Sud Est":"ATR 220 DMU","EAV":"EAV EMU","Ferrovienord":"TSR / Coradia EMU",
@@ -1287,6 +1291,182 @@ function applySncfStops(){
     $("stationBtn").textContent="🚉 Stations ON ("+STATIONS.length.toLocaleString()+")";
   return true;
 }
+
+/* ---------- MÁV + GYSEV scheduled timetable (mav-data.js, lazy) ----------
+   Real published timetable (official MÁV GTFS), position interpolated
+   between stops by Europe/Budapest clock. SCHEDULED, never LIVE.
+   Only currently-running trains are instantiated (~200-280); the 3
+   modelled HU corridor patterns are hidden once this lands. */
+let mavApplied=false;
+const _mavSeqCache=new Map(), _mavCorrCache=new Map();
+function ensureMavData(){
+  return window.MAV_DATA?Promise.resolve()
+    :loadScriptOnce("mav-data.js").then(()=>{ applyMavData(); });
+}
+function mavDecode(idx){ // -> [{name,lat,lon,arr,dep,req}] minutes, may exceed 1440
+  let seq=_mavSeqCache.get(idx); if(seq) return seq;
+  const D=window.MAV_DATA, f=D.trips[idx][4]; seq=[]; let t=null;
+  for(let i=0;i<f.length;i+=3){
+    const arr=t===null?f[i+1]:t+f[i+1], dw=f[i+2]<0?-f[i+2]-1:f[i+2];
+    const s=D.stops[f[i]];
+    seq.push({name:s[0],lat:s[1],lon:s[2],arr,dep:arr+dw,req:f[i+2]<0});
+    t=arr+dw;
+  }
+  _mavSeqCache.set(idx,seq); return seq;
+}
+function mavCorridor(idx,seq){
+  let c=_mavCorrCache.get(idx); if(c) return c;
+  c={id:"mav"+idx,country:"HU",region:REGION_OF("HU"),operator:"",service:"",
+     cls:"mainline",type:"passenger",electrified:true,
+     stops:seq.map(s=>s.name),stopPoints:seq.map(s=>[s.lat,s.lon]),
+     name:seq[0].name+" – "+seq[seq.length-1].name,realGeometry:false};
+  corridorArc(c,flatFromPairs(c.stopPoints)); // flat/cum/stopCum/lengthKm
+  corridorById[c.id]=c; _mavCorrCache.set(idx,c); return c;
+}
+const _bpFmt=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Budapest",
+  year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",
+  minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+function budapestParts(ms){
+  const p={}; for(const x of _bpFmt.formatToParts(new Date(ms))) p[x.type]=+x.value;
+  return {y:p.year,m:p.month,d:p.day,hh:p.hour%24,mm:p.minute,ss:p.second};
+}
+function budapestMidnightMs(y,m,d){ // epoch ms of Budapest local midnight
+  let guess=Date.UTC(y,m-1,d);
+  for(let i=0;i<2;i++){ const p=budapestParts(guess);
+    guess+=Date.UTC(y,m-1,d)-Date.UTC(p.y,p.m-1,p.d,p.hh,p.mm,p.ss); }
+  return guess;
+}
+function mavService(name){ // designation -> [service label, mode]
+  if(/^IC\b/.test(name)) return ["InterCity","intercity"];
+  if(/^EC\b/.test(name)) return ["EuroCity","intercity"];
+  if(/^EN\b/.test(name)) return ["EuroNight","intercity"];
+  if(/^rjx\b/i.test(name)) return ["Railjet","intercity"];
+  if(/^(AGRIA|MÁTRA)\b/.test(name)) return ["InterRégió","intercity"];
+  if(/^\d+\s+\S/.test(name)) return [name.replace(/^\d+\s+/,""),"intercity"]; // 6107 CÍVIS
+  return ["Regional","regional_rail"]; // Sz / VESz / number-only / none published
+}
+function rebuildMavTrains(){
+  if(!window.MAV_DATA) return 0;
+  const D=window.MAV_DATA, nowMs=simNowMs(), bp=budapestParts(nowMs);
+  const wallMin=bp.hh*60+bp.mm+bp.ss/60;
+  const todayOrd=Date.UTC(bp.y,bp.m-1,bp.d)/86400000;
+  const epochOrd=Date.parse(D.epoch+"T00:00:00Z")/86400000;
+  const fresh=new Map(); // id -> train (reuse objects across rebuilds)
+  const existing=new Map(TRAINS.filter(t=>t.mav).map(t=>[t.id,t]));
+  for(const dayOff of [0,-1]){ // yesterday: night trains with times >1440
+    const svcOrd=todayOrd+dayOff, minute=wallMin-dayOff*1440;
+    const wd=(new Date(svcOrd*86400000).getUTCDay()+6)%7; // Mon=0
+    const off=svcOrd-epochOrd;
+    const svcDate=new Date(svcOrd*86400000);
+    const midnightMs=budapestMidnightMs(svcDate.getUTCFullYear(),
+      svcDate.getUTCMonth()+1,svcDate.getUTCDate());
+    const dateTag=svcDate.toISOString().slice(0,10).replace(/-/g,"");
+    for(let idx=0;idx<D.trips.length;idx++){
+      const trip=D.trips[idx];
+      const active=trip[3].some(si=>{ const s=D.services[si];
+        return ((s[0]>>wd)&1)&&s[1]<=off&&off<=s[2]; });
+      if(!active) continue;
+      const seq=mavDecode(idx);
+      if(minute<seq[0].dep||minute>seq[seq.length-1].arr) continue;
+      const id="MAV-"+idx+"-"+dateTag;
+      let t=existing.get(id);
+      if(!t){
+        const designation=D.names[trip[0]], operator=D.agencies[trip[1]];
+        const [service,mode]=mavService(designation);
+        const destination=trip[2]>=0?D.headsigns[trip[2]]:seq[seq.length-1].name;
+        t={id,mav:true,
+          name:designation||(operator+" regional → "+destination),
+          country:"HU",region:REGION_OF("HU"),operator,service,
+          type:"passenger",mode,cls:"mainline",electrified:true,
+          corridorId:mavCorridor(idx,seq).id,progress:0,phase:0,dir:1,
+          speed:0,delay:0,live:false,confidence:85,
+          origin:seq[0].name,destination,stops:seq.map(s=>s.name),
+          stopTimes:seq.map(s=>({name:s.name,lat:s.lat,lon:s.lon,
+            arr:(midnightMs+s.arr*60000)/1000,dep:(midnightMs+s.dep*60000)/1000,
+            delay:null,request:s.req})),
+          source:"SCHEDULED · MÁV GTFS timetable (feed "+D.feed.version+
+            "), position interpolated between stops — NOT LIVE"};
+        t.profile=resolveStock(t);
+      }
+      t._mavSeq=seq; t._mavSvcOrd=svcOrd;
+      fresh.set(id,t);
+    }
+  }
+  for(let i=TRAINS.length-1;i>=0;i--) if(TRAINS[i].mav&&!fresh.has(TRAINS[i].id)){
+    const p=pointByTrain.get(TRAINS[i].id);
+    if(p&&pointCollection){ pointCollection.remove(p); pointByTrain.delete(TRAINS[i].id); }
+    TRAINS.splice(i,1);
+  }
+  for(const t of fresh.values()) if(!existing.has(t.id)){ TRAINS.push(t); addPoint(t); }
+  updateMavPositions();
+  if(map&&mapReady) registerMapIcons(); // coach icons for new colours (GYSEV)
+  updateTrains2d(true); updateCounter();
+  return fresh.size;
+}
+function updateMavPositions(){
+  if(!mavApplied) return;
+  const bp=budapestParts(simNowMs());
+  const wallMin=bp.hh*60+bp.mm+bp.ss/60;
+  const todayOrd=Date.UTC(bp.y,bp.m-1,bp.d)/86400000;
+  for(const t of TRAINS){
+    if(!t.mav) continue;
+    const seq=t._mavSeq, c=corridorById[t.corridorId];
+    const minute=wallMin+(todayOrd-t._mavSvcOrd)*1440;
+    let arc=0; t.speed=0;
+    for(let i=0;i<seq.length;i++){
+      const s=seq[i];
+      if(minute<=s.dep){ arc=c.stopCum[i]; break; }        // dwelling / at origin
+      if(i+1<seq.length&&minute<seq[i+1].arr){              // between stops
+        const u=(minute-s.dep)/(seq[i+1].arr-s.dep);
+        arc=c.stopCum[i]+(c.stopCum[i+1]-c.stopCum[i])*u;
+        t.speed=Math.round(haversine([s.lat,s.lon],[seq[i+1].lat,seq[i+1].lon])/
+          ((seq[i+1].arr-s.dep)/60));
+        break;
+      }
+      arc=c.lengthKm;                                       // arrived
+    }
+    t.progress=c.lengthKm?arc/c.lengthKm:0; t.dir=1;
+    // headPos() applies easedDist(): accel/decel within each stop segment,
+    // stop times themselves stay exact.
+  }
+}
+function applyMavData(){
+  if(mavApplied||typeof window==="undefined"||!window.MAV_DATA) return false;
+  mavApplied=true;
+  const D=window.MAV_DATA, before=STATIONS.length;
+  for(const s of D.stops) addStation(s[0],s[1],s[2],"HU");
+  for(let i=before;i<STATIONS.length;i++){
+    const st=STATIONS[i];
+    if(!stationByName.has(st.name.toLowerCase()))
+      stationByName.set(st.name.toLowerCase(),st);
+  }
+  if(stationBillboards){ // mirror applySncfStops
+    const img=stationIconCanvas().toDataURL();
+    for(let i=stationBillboards.length;i<STATIONS.length;i++){
+      const st=STATIONS[i];
+      stationBillboards.add({
+        position:Cesium.Cartesian3.fromDegrees(st.lon,st.lat,400),image:img,
+        width:22,height:22,id:"STATION:"+st.name,
+        scaleByDistance:new Cesium.NearFarScalar(2e5,1.0,3e6,0.35),
+        distanceDisplayCondition:new Cesium.DistanceDisplayCondition(0,2500000)});
+    }
+  }
+  if(map&&mapReady&&map.getSource&&map.getSource("stations"))
+    map.getSource("stations").setData(stationsGeoJSON());
+  if(state.showStations)
+    $("stationBtn").textContent="🚉 Stations ON ("+STATIONS.length.toLocaleString()+")";
+  // Real timetable replaces the 3 modelled HU corridor patterns (L829-831).
+  let hidden=0;
+  for(const t of TRAINS) if(!t.live&&!t.mav&&t.country==="HU"){ t._mavHidden=true; hidden++; }
+  const running=rebuildMavTrains();
+  rebuildFilterOptions(); recomputeDedupe(true); updateCounter();
+  setInterval(()=>{ rebuildMavTrains(); },15000);
+  console.log("[GloriusRails] MÁV timetable applied:",running,
+    "scheduled trains running now (NOT LIVE),",hidden,"modelled HU trains hidden,",
+    (STATIONS.length-before),"HU stations added");
+  return true;
+}
+
 const CLASS_COLOR={highspeed:"#ff3b30",mainline:"#ffd60a",freight:"#bf5af2"};
 function pointAt(c,d){
   d=Math.max(0,Math.min(c.lengthKm,d));
@@ -1861,7 +2041,7 @@ function syncWorkerTrains(){
   WORKER_LIVE_COUNTRIES.clear();
   for(const [cc,list] of Object.entries(byCountry)){
     rebuildLivePoints("worker-"+cc,list);
-    if(list.length>=25 && cc!=="IT") WORKER_LIVE_COUNTRIES.add(cc);
+    if(list.length>=25 && cc!=="IT" && cc!=="RO") WORKER_LIVE_COUNTRIES.add(cc); // RO exempt: one board station must not hide modelled RO
   }
 }
 async function fetchWorkerCountry(base,cc,batch){
@@ -2062,8 +2242,8 @@ function recomputeDedupe(force){
   for(const t of sched){
     const num=trainNumber(t);
     if(num&&liveNums.has(t.country+"|"+num)){ t._dupHidden=true; t._dupReason="same train number live"; stats.byNumber++; }
-    else if(coveredOp.has(opKey(t))){ t._dupHidden=true; t._dupReason="operator live-covered"; stats.byOperator++; }
-    else if(coveredCls.has(clsKey(t))){ t._dupHidden=true; t._dupReason="class live-covered"; stats.byClass++; }
+    else if(!t.mav&&coveredOp.has(opKey(t))){ t._dupHidden=true; t._dupReason="operator live-covered"; stats.byOperator++; }
+    else if(!t.mav&&coveredCls.has(clsKey(t))){ t._dupHidden=true; t._dupReason="class live-covered"; stats.byClass++; }
   }
   // Proximity one-to-one for the rest (grid on live heads)
   const grid=new Map();
@@ -2093,6 +2273,7 @@ function recomputeDedupe(force){
 function isVisible(t){
   const f=state.filters;
   if(!t.live && t._dupHidden) return false; // real live replaces estimated twin
+  if(t._mavHidden) return false; // modelled HU replaced by real MAV timetable
   return (t.type==="passenger"?f.passenger:f.freight) && (!f.liveOnly||(t.live&&!t.stale)) &&
     (!f.operator||t.operator===f.operator) && (!f.cls||t.cls===f.cls) &&
     (!f.country||t.country===f.country) && (!f.region||t.region===f.region);
@@ -2102,14 +2283,15 @@ let fpsEMA=0;
 function updateCounter(){
   const live=TRAINS.filter(t=>t.live&&!t.stale).length;
   const stale=TRAINS.filter(t=>t.live&&t.stale).length;
-  const modelled=TRAINS.filter(t=>!t.live).length;
+  const modelled=TRAINS.filter(t=>!t.live&&!t.mav&&!t._mavHidden).length;
+  const mavN=TRAINS.filter(t=>t.mav).length;
   const itLive=workerLiveCount("IT");
   $("counter").textContent=IS_PHONE
     ? "🚆 "+TRAINS.length.toLocaleString()+" · 🟢 "+live.toLocaleString()+" LIVE"+(stale?" · ⚪ "+stale.toLocaleString()+" stale":"")+(itLive?" · 🇮🇹 "+itLive.toLocaleString():"")
     : "🚆 "+TRAINS.length.toLocaleString()+" trains tracked · 🟢 "+live.toLocaleString()+
       " LIVE"+(stale?" · ⚪ "+stale.toLocaleString()+" stale":"")+
       (itLive?" (🇮🇹 IT live "+itLive.toLocaleString()+")":"")+
-      " · 🟡 "+modelled.toLocaleString()+" MODELLED PATTERNS · showing "+visibleTrains().length.toLocaleString();
+      " · 🟡 "+modelled.toLocaleString()+" MODELLED PATTERNS"+(mavN?" · 🟡 "+mavN.toLocaleString()+" SCHEDULED · MÁV timetable (HU, not live)":"")+" · showing "+visibleTrains().length.toLocaleString();
   $("counter").title="Corridors: "+CORRIDORS.length+" · FPS ~"+Math.round(fpsEMA)+
     " · "+DEDUPE_STATS.hidden+" modelled duplicates hidden behind current live trains";
 }
@@ -2368,7 +2550,7 @@ function initCesium(){
     if(tid){
       const t=TRAINS.find(x=>x.id===tid);
       tip.style.display="block"; tip.style.left=(move.endPosition.x+14)+"px"; tip.style.top=(move.endPosition.y+14)+"px";
-      tip.textContent=(t.live&&!t.stale?"🟢 LIVE ":t.live?"⚪ STALE ":"🟡 MODELLED ")+t.name+" · "+t.operator+" · "+t.origin+" → "+t.destination;
+      tip.textContent=(t.live&&!t.stale?"🟢 LIVE ":t.live?"⚪ STALE ":t.mav?"🟡 SCHEDULED · MÁV timetable · NOT LIVE ":"🟡 MODELLED ")+t.name+" · "+t.operator+" · "+t.origin+" → "+t.destination;
     } else tip.style.display="none";
   },Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 }
@@ -2905,10 +3087,12 @@ function badge(t){ return t.live&&!t.stale
   ? '<span class="badge live">LIVE</span> <span class="badge conf">'+t.confidence+'% confidence</span>'
   : t.live
     ? '<span class="badge sched">STALE FEED</span> <span class="badge conf">last known position</span>'
+    : t.mav ? '<span class="badge sched">SCHEDULED · MÁV timetable</span> <span class="badge conf">NOT LIVE · interpolated</span>'
     : '<span class="badge sched">MODELLED · NOT LIVE</span> <span class="badge conf">corridor pattern only</span>'; }
-function fmtTime(epochS){
+function fmtTime(epochS,tz){
   if(!epochS||!isFinite(epochS)) return "—";
-  return new Date(epochS*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+  const o={hour:"2-digit",minute:"2-digit"}; if(tz)o.timeZone=tz;
+  return new Date(epochS*1000).toLocaleTimeString([],o);
 }
 function timetableRows(t){
   // Returns [{name,arr,dep,delay,state}] epoch seconds; state done|next|future
@@ -2924,6 +3108,7 @@ function timetableRows(t){
         delay:x.delay!=null?x.delay:(x.schArr&&x.arr?Math.round((x.arr-x.schArr)/60):null),state:st});
     }
     return {rows,note:t.live?"Times from the live feed (arr/dep, delay vs schedule where published)."
+                             :t.mav?"MÁV published timetable (official GTFS feed "+(window.MAV_DATA?MAV_DATA.feed.version:"")+"). Position interpolated between stops — NOT a live position, delays unknown. Times Europe/Budapest."
                              :"Scheduled pattern times."};
   }
   if(t.corridorId){
@@ -2943,7 +3128,7 @@ function timetableHTML(t){
   if(!rows.length) return '<div class="ttnote">'+(note||"No verified station-time data is available for this train.")+'</div>';
   return '<table class="ttable"><tr><th>Station</th><th>Arr</th><th>Dep</th><th>Delay</th></tr>'+
     rows.map(r=>'<tr class="'+r.state+'"><td>'+(r.state==="next"?"▸ ":"")+r.name+"</td><td>"+
-      fmtTime(r.arr)+"</td><td>"+fmtTime(r.dep)+'</td><td class="'+(r.delay>0?"dly":"")+'">'+
+      fmtTime(r.arr,t.mav?"Europe/Budapest":null)+"</td><td>"+fmtTime(r.dep,t.mav?"Europe/Budapest":null)+'</td><td class="'+(r.delay>0?"dly":"")+'">'+
       (r.delay==null?"—":r.delay>0?"+"+r.delay+" min":"on time")+"</td></tr>").join("")+
     '</table><div class="ttnote">'+note+"</div>";
 }
@@ -3144,7 +3329,7 @@ function setTimeScale(v){ simBaseMs=simNowMs(); realBaseMs=performance.now(); ti
 function updateScheduledPositions(){
   const nowS=simNowMs()/1000;
   for(const t of TRAINS){
-    if(!t.corridorId) continue;
+    if(!t.corridorId||t.mav) continue; // MAV progress driven by timetable
     const c=corridorById[t.corridorId];
     // Corridor speed is line/max speed; journey time uses a realistic
     // average (acceleration, stops, slower sections): HS 68%, mainline
@@ -3171,6 +3356,7 @@ function frame(now){
   const rawDt=(now-lastT)/1000; lastT=now; const dt=Math.min(.05,rawDt);
   if(rawDt>0) fpsEMA=fpsEMA*0.95+(1/rawDt)*0.05;
   updateScheduledPositions(); // real time at 1x: position from timetable vs clock
+  if(typeof updateMavPositions==="function") updateMavPositions();
   for(const t of TRAINS){
     if(t.live){
       if(t.targetLat!=null){
@@ -3232,6 +3418,7 @@ if(window.GR_CESIUM_P){
 requestAnimationFrame(()=>requestAnimationFrame(()=>{
   ensureFleet().catch(()=>{});
   ensureSncfStops().catch(()=>{});
+  ensureMavData().catch(()=>{}); // HU real timetable; modelled HU stays if it fails
 }));
 // Clock/animation + live feeds run regardless of the 3D CDN: train
 // positions are a function of real time, not of the renderer.
@@ -3242,7 +3429,7 @@ setInterval(refreshLiveFeeds,60000);
 const wIn=$("workerUrl"); if(wIn) wIn.value=workerBase();
 const wBtn=$("workerSave");
 if(wBtn) wBtn.onclick=()=>{ const v=(wIn.value||"").trim().replace(/\/+$/,"");
-  try{ (v&&v!==WORKER_URL)?localStorage.setItem("gr_worker",v):localStorage.removeItem("gr_worker"); }catch(e){}
+  try{ (v&&v!==WORKER_URL)?localStorage.setItem("gr_worker2",v):localStorage.removeItem("gr_worker2"); }catch(e){}
   workerBatch=0; refreshWorker(); refreshWorkerOthers(); };
 refreshWorker(); // Italy live first, immediately
 setInterval(refreshWorker,15000);       // Italy batch rotation
@@ -3272,6 +3459,7 @@ addEventListener("orientationchange",()=>setTimeout(()=>{
   if(viewer) viewer.resize(); if(map) map.resize(); },300));
 window.GR={state,TRAINS,CORRIDORS,STATIONS,FEED_STATUS,selectTrain,setView,getView,headPos,visibleTrains,timetableRows,refreshLiveFeeds,
   applyGeometry,ensureMapLibre,initMapLibre,
+  mavState:()=>({applied:typeof mavApplied!=="undefined"&&mavApplied,running:TRAINS.filter(t=>t.mav).length,huModelledHidden:TRAINS.filter(t=>t._mavHidden).length}),
   lazyState:()=>({geometryApplied,sncfStopsApplied,
     fleetLoaded:!!window.GR_FLEET,maplibreLoaded:typeof maplibregl!=="undefined"}),
   setTimeScale,timeScale:()=>timeScale,stockAudit,modelForTrain,modelPool:()=>modelPool,consistPool:()=>consistPool,cameraHeight,simNowMs,updateScheduledPositions,spacingKmFor,recomputeDedupe,DEDUPE_STATS,applyBuildings3d,consistHeights,trackHeight,

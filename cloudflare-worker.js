@@ -46,7 +46,7 @@ const ALLOWED_ORIGINS = [
 ];
 const CACHE_TTL_MS = 45000;          // upstream poll cache per adapter
 const UPSTREAM_TIMEOUT_MS = 12000;
-const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+const UA = "GloriusRails/1.0 (+https://imnotluciano.github.io/gloriusrails/)"; // honest UA, no browser spoof
 
 /* ---------------- CORS / response helpers ---------------- */
 function corsHeaders(req) {
@@ -426,6 +426,13 @@ async function adapterDEBusOne() {
    Station ids: Bucharest Nord = 10017 (from scraper README). Add more
    via env CFR_STATION_IDS="10017,...." once known.
    ===================================================================== */
+/* 🇷🇴 ROMANIA — CFR IRIS station board (appiris.infofer.ro), no key.
+   ASP.NET postback flow after FlashWebIT/cfr-iris-scraper (WTFPL).
+   Board data only: real delay/arr/dep/platform, NO GPS — trains are
+   placed at the board station and labelled board-estimated.
+   Upstream was unreachable from the build VM (connection closed) and
+   Cloudflare egress got HTTP 530 on 2026-12-26; retest after deploy
+   via /api/trains?country=RO. Errors are reported, never faked. */
 const RO_STATIONS = { "10017": { name: "București Nord", lat: 44.4466, lon: 26.0740 } };
 const RO_CITY_COORDS = { "BUCURESTI NORD":[44.4466,26.0740],"CLUJ NAPOCA":[46.7846,23.5859],
   "TIMISOARA NORD":[45.7510,21.2070],"IASI":[47.1660,27.5690],"CONSTANTA":[44.1660,28.6330],
@@ -439,33 +446,33 @@ function hiddenField(html, name) {
             html.match(new RegExp(`id="${name}"[^>]*value="([^"]*)"`));
   return m ? m[1] : "";
 }
-async function cfrBoard(stationId) {
-  // Variants tried in order; CF egress got HTTP 530 (origin DNS) and the
-  // build VM connection-closed on 2026-12-26 — diagnostics name each try.
-  const bases = ["https://appiris.infofer.ro/SosPlcRO.aspx",
-                 "http://appiris.infofer.ro/SosPlcRO.aspx"];
-  let lastErr = null;
-  for (const base of bases) {
-    try { return await cfrBoardFrom(base, stationId); }
-    catch (e) { lastErr = new Error(base + " -> " + e.message); }
-  }
-  throw lastErr || new Error("CFR IRIS unreachable");
+const CFR_BASE = "https://appiris.infofer.ro/SosPlcRO.aspx";
+async function cfrGetPage() { // one GET; also used for station discovery
+  const r = await fetchUp(CFR_BASE,
+    { headers: { "Accept": "text/html", "Accept-Language": "ro-RO,ro;q=0.9,en;q=0.8" } }, 20000);
+  return { html: await r.text(), cookie: (r.headers.get("set-cookie") || "").split(";")[0] };
 }
-async function cfrBoardFrom(base, stationId) {
-  let cookie = "";
-  const grab = async (url, opts = {}) => {
-    const r = await fetchUp(url, { ...opts, headers: {
-      "Accept": "text/html,application/xhtml+xml", "Accept-Language": "ro-RO,ro;q=0.9,en;q=0.8",
-      "Referer": "https://www.infofer.ro/", ...(opts.headers || {}),
-      ...(cookie ? { Cookie: cookie } : {}) } }, 20000);
+/* GET /api/ro-stations — parse DropStPlc <option> id/name pairs so real
+   station IDs can be added to RO_STATIONS with verified coords.
+   (Scraper reads the same list from the binary ViewState.) */
+async function cfrStationList() {
+  const { html } = await cfrGetPage();
+  const sel = (html.match(/<select[^>]*id="DropStPlc"[\s\S]*?<\/select>/i) || [""])[0];
+  return [...sel.matchAll(/<option[^>]*value="(\d+)"[^>]*>([^<]+)</gi)]
+    .map(m => ({ station_id: m[1], name: stripTags(m[2]) }));
+}
+async function cfrBoard(stationId) {
+  let { html, cookie } = await cfrGetPage();
+  const post = async (data) => {
+    const r = await fetchUp(CFR_BASE, { method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "text/html", "Referer": CFR_BASE,
+        ...(cookie ? { Cookie: cookie } : {}) },
+      body: new URLSearchParams(data).toString() }, 20000);
     const sc = r.headers.get("set-cookie");
     if (sc) cookie = sc.split(";")[0];
     return r.text();
   };
-  const post = (data) => grab(base, { method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", "Referer": base },
-    body: new URLSearchParams(data).toString() });
-  let html = await grab(base);
   const form = (extra) => ({ "__EVENTARGUMENT": "", "__LASTFOCUS": "",
     "__VIEWSTATE": hiddenField(html, "__VIEWSTATE"),
     "__VIEWSTATEGENERATOR": hiddenField(html, "__VIEWSTATEGENERATOR") || "EF6047A0",
@@ -477,7 +484,7 @@ async function cfrBoardFrom(base, stationId) {
   html = await post(form({ "ScriptManager1": "UpdatePanel1|Button2", "__EVENTTARGET": "", "Button2": btn }));
   html = await post(form({ "ScriptManager1": "UpdatePanel1|Button3", "__EVENTTARGET": "",
     "RadioButtonList1": "Toate trenurile", "Button3": "Mai mult..." }));
-  // Parse board rows: rank | train | operator | origin | delay | arr | dep | dest | platform
+  // rank | train | operator | origin | delay | arr | dep | dest | platform | flag | mentions
   const rows = [];
   for (const rowHtml of html.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || []) {
     const cells = [...rowHtml.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)]
@@ -486,32 +493,54 @@ async function cfrBoardFrom(base, stationId) {
       rows.push({ rank: cells[0], trainId: cells[1], operator: cells[2],
         origin: cells[3], delay: parseInt(cells[4]) || 0,
         arrival: cells[5], departure: cells[6], destination: cells[7],
-        platform: cells[8] || null });
+        platform: cells[8] || null, flag: cells[9] || "", mentions: cells[10] || "" });
   }
   if (!rows.length) throw new Error("CFR IRIS board parse empty (layout changed or blocked)");
   return rows;
 }
+/* Minutes from now (Europe/Bucharest) to an "HH:MM" board time, wrapped. */
+function roMinutesFromNow(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec((hhmm || "").trim());
+  if (!m) return null;
+  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Bucharest" }));
+  let diff = (+m[1] * 60 + +m[2]) - (now.getHours() * 60 + now.getMinutes());
+  if (diff < -720) diff += 1440;
+  if (diff > 720) diff -= 1440;
+  return diff;
+}
 async function adapterRO(env) {
   const ids = String(env.CFR_STATION_IDS || "10017").split(",").map(s => s.trim()).filter(Boolean);
-  const out = [], errors = [];
+  const out = [], errors = [], seen = new Set();
   for (const id of ids) {
+    const st = RO_STATIONS[id];
+    if (!st) { errors.push(id + ": no verified coords in RO_STATIONS, skipped"); continue; }
     try {
-      const st = RO_STATIONS[id] || { name: "CFR station " + id, lat: 44.4466, lon: 26.0740 };
       for (const r of await cfrBoard(id)) {
+        if (/anulat|cancel/i.test(r.mentions)) continue;      // cancelled: not a live train
+        const arrIn = roMinutesFromNow(r.arrival), depIn = roMinutesFromNow(r.departure);
+        const relevant = [arrIn, depIn].filter(v => v != null);
+        // Only trains at/near the board station around now may be LIVE there.
+        if (!relevant.length || !relevant.some(v => v >= -45 - r.delay && v <= 90)) continue;
+        const key = (r.operator + "|" + r.trainId).replace(/\s+/g, "");
+        if (seen.has(key)) continue;
+        seen.add(key);
         const destKey = (r.destination || "").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
         const dc = RO_CITY_COORDS[destKey];
-        out.push(train({ id: "RO-" + r.trainId.replace(/\s+/g, ""),
+        out.push(train({ id: "RO-" + key,
           name: (r.rank + " " + r.trainId).trim(), operator: r.operator || "CFR Călători",
           country: "RO", lat: st.lat, lon: st.lon,
           heading: dc ? bearingDeg(st, { lat: dc[0], lon: dc[1] }) : null,
           delay: r.delay, origin: r.origin || st.name,
           destination: r.destination || "—", service: r.rank,
-          source: "LIVE · CFR IRIS board at " + st.name + " (position at board station)",
+          stops: [st.name, r.destination].filter(Boolean),
+          source: "LIVE (board, no GPS) · CFR IRIS at " + st.name +
+            (r.platform ? " · platform " + r.platform : "") +
+            (r.delay ? " · +" + r.delay + " min" : " · on time"),
           positionType: "board-estimated" }));
       }
     } catch (e) { errors.push(id + ": " + e.message); }
   }
-  if (!out.length) throw new Error(errors.join("; ") || "CFR IRIS unreachable");
+  if (!out.length) throw new Error(errors.join("; ") || "CFR IRIS: no trains in time window");
   return out;
 }
 
@@ -1036,7 +1065,7 @@ async function runAdapter(cc, env, opts = {}) {
              label: a.label, trains: [], note: a.note || "Add Worker secret(s) to enable" };
   try {
     const trains = await cached("adapter-" + cc + (opts.batch != null ? "-" + opts.batch : ""),
-      CACHE_TTL_MS, () => a.fn(env, opts));
+      cc === "RO" ? 120000 : CACHE_TTL_MS, () => a.fn(env, opts)); // RO board scrape: polite 120s cache
     return { configured: true, label: a.label, count: trains.length,
              ...(trains.meta ? { meta: trains.meta } : {}), trains };
   } catch (e) {
@@ -1081,6 +1110,10 @@ export default {
         fetchedAt: new Date().toISOString(), adapters });
     }
 
+    if (path === "/api/ro-stations") {
+      try { return json(req, { stations: await cached("ro-stations", 86400000, cfrStationList) }); }
+      catch (e) { return json(req, { error: String(e.message || e) }, 502); }
+    }
     return json(req, { error: "not found", usage: "/api/trains?country=IT" }, 404);
   },
 };
