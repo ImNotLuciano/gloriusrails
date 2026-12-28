@@ -260,6 +260,23 @@ python3 -m http.server 8000   # then http://localhost:8000
 GitHub Pages: this folder is published as-is (`.nojekyll` included) at
 https://imnotluciano.github.io/gloriusrails/
 
+Repo files (all must be published together):
+
+- `index.html` — the app (UI, globe/2D, feeds, modelled corridors).
+- `geometry.js` — baked real-track corridor geometry (lazy-loaded after
+  boot; modelled trains upgrade onto the real alignment in place).
+- `sncf-stops.js` — official SNCF station coordinates (lazy-loaded;
+  SNCF interpolation waits for it).
+- `trains3d.js` — fleet registry + procedural 3D train models
+  (lazy-loaded after first paint).
+- `models-data.js` — Europe-pack GLBs, base64 (lazy, close zoom only).
+- `sw.js` — service worker: stale-while-revalidate for the files above,
+  cache-first for versioned Cesium/MapLibre CDN assets; tiles and live
+  feeds are never cached. Bump its `CACHE_VERSION` only when the caching
+  strategy changes — normal deploys revalidate in the background.
+- `cloudflare-worker.js` — optional live-data backend (see `BACKEND.md`);
+  deployed separately on Cloudflare, not served by Pages.
+
 ## License
 
 All Rights Reserved © 2026 Luciano — see `LICENSE`.

@@ -8,8 +8,25 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>GloriusRails — Global Heavy Rail Tracker</title>
+<!-- Load optimization: only the globe (Cesium) is on the critical path.
+     MapLibre, corridor geometry, SNCF stops and fleet models load lazily
+     after first paint (see loadScriptOnce/ensure* in the main script);
+     sw.js caches static files for repeat visits. Same data, same quality. -->
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://server.arcgisonline.com" crossorigin>
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+<link rel="preconnect" href="https://gloriusrails.vogliosoldi10078.workers.dev" crossorigin>
+<link rel="dns-prefetch" href="https://unpkg.com">
+<link rel="dns-prefetch" href="https://api-v3.amtraker.com">
+<link rel="dns-prefetch" href="https://rata.digitraffic.fi">
+<link rel="dns-prefetch" href="https://api.entur.io">
+<link rel="dns-prefetch" href="https://proxy.transport.data.gouv.fr">
+<link rel="dns-prefetch" href="https://api-endpoint.mta.info">
+<link rel="dns-prefetch" href="https://api.irail.be">
+<link rel="dns-prefetch" href="https://transport.opendata.ch">
+<link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Cesium.js">
 <link href="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
-<link href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" rel="stylesheet">
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   :root{--glass:rgba(10,12,16,.72);--glass2:rgba(16,20,28,.85);--line:rgba(255,255,255,.16);--txt:#f4f6f8;--mut:#9aa7b4}
@@ -209,12 +226,13 @@
 <div id="worldToast" class="glass"></div>
 <div id="tooltip" class="glass"></div>
 
-<script>window.CESIUM_BASE_URL="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/";</script>
-<script src="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Cesium.js"></script>
-<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
-<script src="geometry.js"></script>
-<script src="sncf-stops.js"></script>
-<script src="trains3d.js"></script>
+<script>window.CESIUM_BASE_URL="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/";
+/* Cesium (1.44 MB gzip) loads async+preloaded: UI, trains and live feeds
+   boot immediately, the globe appears the moment Cesium lands. */
+window.GR_CESIUM_P=new Promise((res,rej)=>{window.__grCesiumResolve=res;window.__grCesiumReject=rej;});</script>
+<script async src="https://cdn.jsdelivr.net/npm/cesium@1.124.0/Build/Cesium/Cesium.js"
+  onload="window.__grCesiumResolve&&window.__grCesiumResolve()"
+  onerror="window.__grCesiumReject&&window.__grCesiumReject(new Error('Cesium CDN failed'))"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -271,6 +289,51 @@ function workerBase(){
   if(q){ try{localStorage.setItem("gr_worker",q);}catch(e){} return q.replace(/\/+$/,""); }
   try{ const s=localStorage.getItem("gr_worker"); if(s) return s.replace(/\/+$/,""); }catch(e){}
   return (WORKER_URL||"").replace(/\/+$/,"");
+}
+
+/* ---------- Lazy loading (load optimization, no quality loss) ----------
+   Blocking boot used to wait for Cesium (1.44 MB gz) + MapLibre (248 KB)
+   + geometry.js (2.71 MB) + sncf-stops.js (68 KB) + trains3d.js before
+   anything ran. Now: UI + modelled trains + live feeds boot at once,
+   Cesium is async/preloaded, and the heavy data files stream in after
+   first paint and upgrade the running app in place (applyGeometry /
+   applySncfStops / applyFleetData). MapLibre loads on first 2D use. */
+const _lazyScripts={};
+function loadScriptOnce(src){
+  if(_lazyScripts[src]) return _lazyScripts[src];
+  _lazyScripts[src]=new Promise((resolve,reject)=>{
+    const sc=document.createElement("script"); sc.src=src; sc.async=true;
+    sc.onload=()=>resolve();
+    sc.onerror=()=>{ delete _lazyScripts[src]; sc.remove();
+      reject(new Error("failed to load "+src)); };
+    document.head.appendChild(sc);
+  });
+  return _lazyScripts[src];
+}
+function ensureGeometry(){
+  return window.GR_GEOMETRY?Promise.resolve():loadScriptOnce("geometry.js");
+}
+function ensureSncfStops(){
+  return window.GR_SNCF_STOPS?Promise.resolve()
+    :loadScriptOnce("sncf-stops.js").then(()=>{ applySncfStops(); });
+}
+function ensureFleet(){
+  return window.GR_FLEET?Promise.resolve()
+    :loadScriptOnce("trains3d.js").then(()=>{ applyFleetData(); });
+}
+let _geometryScheduled=false;
+function scheduleGeometry(){
+  if(_geometryScheduled) return; _geometryScheduled=true;
+  // After the globe's first frames: geometry is the biggest download and
+  // must not compete with Cesium/tiles/live feeds for bandwidth.
+  requestAnimationFrame(()=>requestAnimationFrame(()=>loadGeometryLazy()));
+}
+async function loadGeometryLazy(attempt=0){
+  try{ await applyGeometry(); }
+  catch(e){
+    console.warn("[GloriusRails] geometry load failed, modelled trains stay on stop-to-stop lines for now:",e);
+    if(attempt<2) setTimeout(()=>loadGeometryLazy(attempt+1),3000*(attempt+1));
+  }
 }
 
 /* ---------- Strict rail-only ingestion filter ---------- */
@@ -454,7 +517,8 @@ const DMU_STOCK={"Trenitalia":"Minuetto / ATR DMU (diesel)","Trenord":"ATR 125 D
   "Renfe":"Media Distancia DMU (S-599)","VR":"Dm12 DMU","MÁV":"Desiro DMU","Amtrak":"Amtrak coaches (diesel loco)",
   "Indian Railways":"DEMU / loco + coaches","China State Railway":"loco + coaches (diesel section)"};
 function resolveStock(t){
-  const p=genericStock(t), id=GR_FLEET.fleetFor(t);
+  const p=genericStock(t),
+        id=(typeof window!=="undefined"&&window.GR_FLEET)?GR_FLEET.fleetFor(t):null; // trains3d.js is lazy
   if(id){ const f=GR_FLEET.F[id]; Object.assign(p,{fleet:id,stock:f[0],cars:f[1],body:f[6],accent:f[7],carType:"coach"}); }
   return p;
 }
@@ -949,8 +1013,12 @@ function haversine(a,b){
    lines and trains follow the actual alignment worldwide instead of
    straight city-to-city shortcuts. Corridors without baked geometry keep
    their stop-to-stop polyline. */
-function decodePolyline(str){
-  const pts=[]; let i=0,lat=0,lon=0;
+/* Corridor points are a flat Float64Array [lat,lon,lat,lon,...]
+   (c.flat, c.pointCount; c.points aliases c.flat). Flat typed arrays
+   transfer zero-copy from the geometry worker and avoid 761k pair
+   allocations on the main thread. Stop points stay [lat,lon] pairs. */
+function decodePolylineFlat(str){
+  const out=[]; let i=0,lat=0,lon=0;
   while(i<str.length){
     for(const isLon of [false,true]){
       let shift=0,result=0,b;
@@ -958,26 +1026,221 @@ function decodePolyline(str){
       const d=(result&1)?~(result>>1):(result>>1);
       if(isLon) lon+=d; else lat+=d;
     }
-    pts.push([lat/1e6,lon/1e6]);
+    out.push(lat/1e6,lon/1e6);
   }
-  return pts;
+  return Float64Array.from(out);
 }
-for(const c of CORRIDORS){
-  const enc=(typeof window!=="undefined"&&window.GR_GEOMETRY)?window.GR_GEOMETRY[c.id]:null;
-  c.stopPoints=c.points;
-  if(enc){ const pts=decodePolyline(enc); if(pts.length>2){ c.points=pts; c.realGeometry=true; } }
-  c.segLen=[]; c.cum=[0];
-  for(let i=1;i<c.points.length;i++){ const L=haversine(c.points[i-1],c.points[i]); c.segLen.push(L); c.cum.push(c.cum[i-1]+L); }
+function flatFromPairs(pairs){
+  const flat=new Float64Array(pairs.length*2);
+  pairs.forEach((p,i)=>{ flat[i*2]=p[0]; flat[i*2+1]=p[1]; });
+  return flat;
+}
+function haversineFlat(flat,i,j){ // distance between flat points i and j
+  const dLat=(flat[j*2]-flat[i*2])*D2R, dLon=(flat[j*2+1]-flat[i*2+1])*D2R;
+  const h=Math.sin(dLat/2)**2+
+    Math.cos(flat[i*2]*D2R)*Math.cos(flat[j*2]*D2R)*Math.sin(dLon/2)**2;
+  return 2*R_EARTH*Math.asin(Math.sqrt(h));
+}
+/* Baked real-track length (metres) per corridor c0..c383, from
+   geometry.js. geometry.js now loads lazily AFTER boot, so corridors
+   start on stop-to-stop polylines; scaling their arc lengths to the real
+   length keeps modelled train counts, journey times and progress
+   identical to the fully-loaded build. When geometry.js arrives,
+   applyGeometry() swaps in the real alignment in place (same length). */
+const CORRIDOR_LENGTH_M=[
+133476,133476,262077,265548,215959,215959,98949,98949,262416,262416,240086,240086,52145,168602,168602,137189,
+226413,441249,441249,148721,292043,277208,239547,235691,771284,193608,491581,491581,393826,214614,240086,175826,
+175826,200303,133208,237485,251245,276229,133477,48910,55450,53228,146966,205091,126554,123417,114882,81344,
+85467,147604,159780,133534,79675,96369,89667,101039,141203,86590,106971,95835,185044,197338,71232,267400,
+104242,463738,118761,135247,166515,69940,36805,92017,163090,186692,1421045,525327,215959,133476,168602,235691,
+646343,392306,440555,203733,138839,775129,155102,53917,71923,50099,85368,114729,63967,26641,78318,45870,
+74692,33722,38962,70304,51684,60267,69688,39780,136462,25579,72784,122643,64807,30822,95586,235691,
+221386,235691,238041,160514,125529,427015,747541,510925,385582,199966,438317,327628,468470,256698,544320,419174,
+286096,59651,215370,141986,149211,922779,633121,285718,903946,179667,392198,567152,431417,234436,536802,283221,
+193185,460602,172825,573315,514511,628283,372366,478932,528485,345793,528731,438705,169346,533591,131172,383996,
+301629,655431,666019,334681,323345,188810,306316,173289,184805,361824,107923,75497,209591,52077,531641,481517,
+568213,266514,185070,115385,119440,215435,128040,47414,102192,217857,110993,273599,88237,253278,79448,120562,
+307350,210502,268337,271264,448649,551562,722156,395953,429301,459643,547167,337414,679611,192330,479154,420228,
+268661,347477,568142,249635,402520,351961,207458,441424,254505,133718,256859,165750,225096,532004,619981,250340,
+570314,441941,227632,423159,173860,482651,565275,610620,483087,396374,44360,188900,666893,450250,789597,566339,
+308977,405668,883685,737399,708080,712685,1514298,487170,449953,139014,3184793,3829428,3530939,2022858,3129627,2331442,
+2271483,553219,2136351,755058,208163,1467922,1800021,306781,375122,3465097,3479799,2613775,2205444,1769416,1426229,1447696,
+538117,585843,270060,358727,5016881,4807929,4808667,1191048,613877,856735,580957,577907,675851,620726,340806,257200,
+314650,220301,191564,1458851,2156009,1655342,1335496,1044807,697763,353774,125357,1039751,1796488,1327427,2165558,390321,
+2846477,1538349,1468621,2273072,185445,494021,1215394,358922,734215,905853,773069,1431322,634934,910795,492050,448246,
+1429733,401742,371252,327891,746200,615205,1724469,526814,362907,718341,131632,168525,1553543,321316,292285,566370,
+1330627,492744,922631,122912,57428,449022,448525,276908,935557,980134,1640779,266664,113168,4045661,655154,2893382,
+967622,673011,233971,400072,695587,641137,670829,588718,595582,399941,667504,338360,603040,555477,237565,209531,
+888430,312228,254052,418351,458331,276862,190496,187741,704344,465572,733631,723665,1510154,718752,422442,554428];
+function corridorArc(c,flat){
+  c.flat=flat; c.points=flat; c.pointCount=flat.length/2;
+  c.segLen=new Float64Array(Math.max(0,c.pointCount-1));
+  c.cum=new Float64Array(c.pointCount);
+  for(let i=1;i<c.pointCount;i++){
+    const L=haversineFlat(flat,i-1,i);
+    c.segLen[i-1]=L; c.cum[i]=c.cum[i-1]+L;
+  }
   c.lengthKm=c.cum[c.cum.length-1];
-  // arc-length position of each stop along the (real) geometry, for easing
+  // arc-length position of each stop along the geometry, for easing
   c.stopCum=[]; let from=0;
   for(const sp of c.stopPoints){
     let best=from,bd=1e18;
-    for(let i=from;i<c.points.length;i++){ const d=haversine(sp,c.points[i]); if(d<bd){bd=d;best=i;} }
+    for(let i=from;i<c.pointCount;i++){
+      const d=haversine(sp,[flat[i*2],flat[i*2+1]]);
+      if(d<bd){bd=d;best=i;}
+    }
     c.stopCum.push(c.cum[best]); from=best;
   }
   c.stopCum[0]=0; c.stopCum[c.stopCum.length-1]=c.lengthKm;
   for(let i=1;i<c.stopCum.length;i++) if(c.stopCum[i]<c.stopCum[i-1]) c.stopCum[i]=c.stopCum[i-1];
+}
+for(const c of CORRIDORS){
+  c.stopPoints=c.points;
+  corridorArc(c,flatFromPairs(c.stopPoints));
+  c.realGeometry=false;
+  const baked=(CORRIDOR_LENGTH_M[parseInt(c.id.slice(1),10)]||0)/1000;
+  if(baked>0&&c.lengthKm>0){
+    const k=baked/c.lengthKm;
+    for(let i=0;i<c.segLen.length;i++) c.segLen[i]*=k;
+    for(let i=0;i<c.cum.length;i++) c.cum[i]*=k;
+    c.stopCum=c.stopCum.map(x=>x*k); c.lengthKm=baked;
+  }
+}
+let geometryApplied=false;
+function finishGeometry(t0,count,how){
+  rebuildSnapGrid();
+  for(const t of TRAINS) if(!t.corridorId) t._snapLat=undefined; // re-snap live trains to real track
+  updateScheduledPositions();
+  recomputeDedupe(true); updateCounter();
+  _rail3dKey=""; refreshRail3d(); updateTrains2d(true);
+  console.log("[GloriusRails] real-track geometry applied:",count,
+    "corridors in",Math.round(performance.now()-t0),"ms ("+how+")");
+}
+/* Worker source: decodes geometry.js text (fetched on the main thread
+   so the service worker caches it) and computes arc lengths off the
+   main thread; flat Float64Arrays transfer back zero-copy. */
+const GEOMETRY_WORKER_SRC=`
+"use strict";
+const D2R=Math.PI/180,R_EARTH=6371;
+function hav(aLat,aLon,bLat,bLon){
+  const dLat=(bLat-aLat)*D2R,dLon=(bLon-aLon)*D2R;
+  const h=Math.sin(dLat/2)**2+Math.cos(aLat*D2R)*Math.cos(bLat*D2R)*Math.sin(dLon/2)**2;
+  return 2*R_EARTH*Math.asin(Math.sqrt(h));
+}
+function decodeFlat(str){
+  const out=[];let i=0,lat=0,lon=0;
+  while(i<str.length){
+    for(const isLon of [false,true]){
+      let shift=0,result=0,b;
+      do{b=str.charCodeAt(i++)-63;result|=(b&0x1f)<<shift;shift+=5;}while(b>=0x20);
+      const d=(result&1)?~(result>>1):(result>>1);
+      if(isLon)lon+=d;else lat+=d;
+    }
+    out.push(lat/1e6,lon/1e6);
+  }
+  return Float64Array.from(out);
+}
+onmessage=e=>{
+  try{
+    self.window=self;
+    (0,eval)(e.data.text);
+    const G=self.GR_GEOMETRY;
+    if(!G)throw new Error("geometry.js did not define GR_GEOMETRY");
+    const out=[],transfer=[];
+    e.data.corridors.forEach((meta,idx)=>{
+      const enc=G[meta.id];
+      if(!enc)return;
+      const flat=decodeFlat(enc),n=flat.length/2;
+      if(n<=2)return;
+      const segLen=new Float64Array(n-1),cum=new Float64Array(n);
+      for(let i=1;i<n;i++){
+        const L=hav(flat[(i-1)*2],flat[(i-1)*2+1],flat[i*2],flat[i*2+1]);
+        segLen[i-1]=L;cum[i]=cum[i-1]+L;
+      }
+      const stopCum=[];let from=0;
+      for(const sp of meta.stopPoints){
+        let best=from,bd=1e18;
+        for(let i=from;i<n;i++){
+          const d=hav(sp[0],sp[1],flat[i*2],flat[i*2+1]);
+          if(d<bd){bd=d;best=i;}
+        }
+        stopCum.push(cum[best]);from=best;
+      }
+      stopCum[0]=0;stopCum[stopCum.length-1]=cum[n-1];
+      for(let i=1;i<stopCum.length;i++)if(stopCum[i]<stopCum[i-1])stopCum[i]=stopCum[i-1];
+      out.push({idx,flat,segLen,cum,stopCum,lengthKm:cum[n-1]});
+      transfer.push(flat.buffer,segLen.buffer,cum.buffer);
+    });
+    postMessage({out},transfer);
+  }catch(err){ postMessage({error:String(err&&err.message||err)}); }
+};`;
+function applyGeometry(){
+  /* Upgrade every corridor from stop-to-stop to the baked real-track
+     alignment, in place. Trains keep their progress fraction; counts
+     and journey times are unchanged (arc lengths were pre-scaled).
+     Decode+arc (~260 ms CPU for 761k points) runs in a worker; if
+     workers are unavailable (e.g. file://) it falls back to chunked
+     main-thread slices. */
+  if(geometryApplied) return Promise.resolve(false);
+  geometryApplied=true;
+  const t0=performance.now();
+  const viaWorker=async()=>{
+    const res=await fetch("geometry.js");
+    if(!res.ok) throw new Error("geometry.js HTTP "+res.status);
+    const text=await res.text();
+    const worker=new Worker(URL.createObjectURL(
+      new Blob([GEOMETRY_WORKER_SRC],{type:"text/javascript"})));
+    try{
+      const out=await new Promise((resolve,reject)=>{
+        worker.onmessage=e=>e.data.error?reject(new Error(e.data.error)):resolve(e.data.out);
+        worker.onerror=e=>reject(new Error(e.message||"geometry worker failed"));
+        worker.postMessage({text,
+          corridors:CORRIDORS.map(c=>({id:c.id,stopPoints:c.stopPoints}))});
+      });
+      for(const r of out){
+        const c=CORRIDORS[r.idx];
+        c.flat=r.flat; c.points=r.flat; c.pointCount=r.flat.length/2;
+        c.segLen=r.segLen; c.cum=r.cum; c.stopCum=r.stopCum;
+        c.lengthKm=r.lengthKm; c.realGeometry=true;
+      }
+      return out.length;
+    } finally{ worker.terminate(); }
+  };
+  const viaMainThread=async()=>{
+    await ensureGeometry();
+    const list=CORRIDORS.filter(c=>window.GR_GEOMETRY[c.id]);
+    let i=0;
+    await new Promise(resolve=>{
+      const step=()=>{
+        const frameStart=performance.now();
+        while(i<list.length&&performance.now()-frameStart<40){
+          const c=list[i++];
+          const flat=decodePolylineFlat(window.GR_GEOMETRY[c.id]);
+          if(flat.length>4){ corridorArc(c,flat); c.realGeometry=true; }
+        }
+        if(i<list.length) setTimeout(step,0); else resolve();
+      };
+      setTimeout(step,0);
+    });
+    return list.length;
+  };
+  return (async()=>{
+    try{
+      const n=await viaWorker();
+      finishGeometry(t0,n,"worker");
+      return true;
+    }catch(e){
+      console.warn("[GloriusRails] geometry worker unavailable, using main thread:",e);
+      try{
+        const n=await viaMainThread();
+        finishGeometry(t0,n,"main-thread fallback");
+        return true;
+      }catch(e2){
+        geometryApplied=false; // allow loadGeometryLazy retry
+        throw e2;
+      }
+    }
+  })();
 }
 const corridorById=Object.fromEntries(CORRIDORS.map(c=>[c.id,c]));
 /* ---------- Station dataset (worldwide) ----------
@@ -993,10 +1256,37 @@ function addStation(name,lat,lon,country){
   stationByKey.set(key,st); STATIONS.push(st);
 }
 for(const c of CORRIDORS) c.stopPoints.forEach((pt,i)=>addStation(c.stops[i],pt[0],pt[1],c.country));
-if(typeof window!=="undefined"&&window.GR_SNCF_STOPS)
-  for(const v of Object.values(window.GR_SNCF_STOPS)) addStation(v[0],v[1],v[2],"FR");
 const stationByName=new Map();
 for(const st of STATIONS) if(!stationByName.has(st.name.toLowerCase())) stationByName.set(st.name.toLowerCase(),st);
+/* sncf-stops.js (3,408 official SNCF stations) loads lazily; when it
+   lands, stations join STATIONS and every already-built layer refreshes. */
+let sncfStopsApplied=false;
+function applySncfStops(){
+  if(sncfStopsApplied||typeof window==="undefined"||!window.GR_SNCF_STOPS) return false;
+  sncfStopsApplied=true;
+  const before=STATIONS.length;
+  for(const v of Object.values(window.GR_SNCF_STOPS)) addStation(v[0],v[1],v[2],"FR");
+  for(let i=before;i<STATIONS.length;i++){
+    const st=STATIONS[i];
+    if(!stationByName.has(st.name.toLowerCase())) stationByName.set(st.name.toLowerCase(),st);
+  }
+  if(stationBillboards){ // 3D station layer already built: append the new ones
+    const img=stationIconCanvas().toDataURL();
+    for(let i=stationBillboards.length;i<STATIONS.length;i++){
+      const st=STATIONS[i];
+      stationBillboards.add({
+        position:Cesium.Cartesian3.fromDegrees(st.lon,st.lat,400), image:img,
+        width:22,height:22, id:"STATION:"+st.name,
+        scaleByDistance:new Cesium.NearFarScalar(2e5,1.0,3e6,0.35),
+        distanceDisplayCondition:new Cesium.DistanceDisplayCondition(0,2500000)});
+    }
+  }
+  if(map&&mapReady&&map.getSource&&map.getSource("stations"))
+    map.getSource("stations").setData(stationsGeoJSON());
+  if(state.showStations)
+    $("stationBtn").textContent="🚉 Stations ON ("+STATIONS.length.toLocaleString()+")";
+  return true;
+}
 const CLASS_COLOR={highspeed:"#ff3b30",mainline:"#ffd60a",freight:"#bf5af2"};
 function pointAt(c,d){
   d=Math.max(0,Math.min(c.lengthKm,d));
@@ -1004,9 +1294,9 @@ function pointAt(c,d){
   while(lo<hi){ const mid=(lo+hi)>>1; if(c.cum[mid]<d) lo=mid+1; else hi=mid; }
   const i=lo;
   const t=c.segLen[i-1]?(d-c.cum[i-1])/c.segLen[i-1]:0;
-  const a=c.points[i-1], b=c.points[i];
-  return {lat:a[0]+(b[0]-a[0])*t, lon:a[1]+(b[1]-a[1])*t,
-          bearing:Math.atan2((b[1]-a[1])*Math.cos(a[0]*D2R), b[0]-a[0])};
+  const f=c.flat, aLat=f[(i-1)*2], aLon=f[(i-1)*2+1], bLat=f[i*2], bLon=f[i*2+1];
+  return {lat:aLat+(bLat-aLat)*t, lon:aLon+(bLon-aLon)*t,
+          bearing:Math.atan2((bLon-aLon)*Math.cos(aLat*D2R), bLat-aLat)};
 }
 function easedDist(c,d){
   // Slow near stops, faster mid-section, same average speed / journey time.
@@ -1023,53 +1313,71 @@ function easedDist(c,d){
    light_rail excluded) fetched around the train. Heading from the
    snapped segment; the whole consist walks the snapped path, so cars
    follow curves on the rails instead of a straight line behind. */
-function makePath(points){
-  const segLen=[],cum=[0];
-  for(let i=1;i<points.length;i++){ const L=haversine(points[i-1],points[i]); segLen.push(L); cum.push(cum[i-1]+L); }
-  return {points,segLen,cum,lengthKm:cum[cum.length-1]};
+function makePath(points){ // points: [lat,lon] pairs (OSM tile paths)
+  const flat=flatFromPairs(points), n=points.length;
+  const segLen=new Float64Array(Math.max(0,n-1)), cum=new Float64Array(n);
+  for(let i=1;i<n;i++){
+    const L=haversineFlat(flat,i-1,i);
+    segLen[i-1]=L; cum[i]=cum[i-1]+L;
+  }
+  return {flat,pointCount:n,segLen,cum,lengthKm:cum[cum.length-1]};
 }
 function pointAtPath(path,d){
   d=Math.max(0,Math.min(path.lengthKm,d));
   let lo=1,hi=path.cum.length-1;
   while(lo<hi){ const mid=(lo+hi)>>1; if(path.cum[mid]<d) lo=mid+1; else hi=mid; }
   const i=Math.max(1,lo), t=path.segLen[i-1]?(d-path.cum[i-1])/path.segLen[i-1]:0;
-  const a=path.points[i-1],b=path.points[i];
-  return {lat:a[0]+(b[0]-a[0])*t,lon:a[1]+(b[1]-a[1])*t,
-    bearing:Math.atan2((b[1]-a[1])*Math.cos(a[0]*D2R),b[0]-a[0])};
+  const f=path.flat, aLat=f[(i-1)*2], aLon=f[(i-1)*2+1], bLat=f[i*2], bLon=f[i*2+1];
+  return {lat:aLat+(bLat-aLat)*t,lon:aLon+(bLon-aLon)*t,
+    bearing:Math.atan2((bLon-aLon)*Math.cos(aLat*D2R),bLat-aLat)};
 }
 let _snapGrid=null; const _snapPaths=[];
+const snapCellKey=(lat,lon)=>(Math.floor(lat*20)+1800)*10000+(Math.floor(lon*20)+3600);
 function addSnapPath(path){
-  if(!path||path.points.length<2) return;
+  if(!path||path.pointCount<2) return;
   _snapPaths.push(path);
   if(!_snapGrid) _snapGrid=new Map();
-  for(let i=1;i<path.points.length;i++){
-    const a=path.points[i-1];
-    const key=Math.floor(a[0]*20)+":"+Math.floor(a[1]*20);
-    if(!_snapGrid.has(key)) _snapGrid.set(key,[]);
-    _snapGrid.get(key).push([path,i]);
+  const f=path.flat;
+  for(let i=1;i<path.pointCount;i++){
+    const key=snapCellKey(f[(i-1)*2],f[(i-1)*2+1]);
+    let cell=_snapGrid.get(key);
+    if(!cell){ cell=[]; _snapGrid.set(key,cell); }
+    cell.push([path,i]);
   }
 }
 function ensureSnapGrid(){
   if(_snapGrid) return;
   _snapGrid=new Map();
-  for(const c of CORRIDORS) addSnapPath(makePath(c.points));
+  for(const c of CORRIDORS)
+    addSnapPath({flat:c.flat,pointCount:c.pointCount,segLen:c.segLen,
+      cum:c.cum,lengthKm:c.lengthKm,_corridor:true});
+}
+function rebuildSnapGrid(){
+  // After geometry upgrade: corridor snap paths must use the real
+  // alignment, but OSM tile paths fetched meanwhile are kept (their
+  // tiles are marked fetched and would never be re-requested).
+  const tilePaths=_snapPaths.filter(p=>!p._corridor);
+  _snapPaths.length=0; _snapGrid=null;
+  ensureSnapGrid();
+  for(const p of tilePaths) addSnapPath(p);
 }
 function snapToTrack(lat,lon,headingDeg){
   ensureSnapGrid();
   let best=null,bestScore=1e9;
   const maxR=2; // cells of 0.05deg -> search ~ +/-10 km, accept <=3 km
   for(let gx=-maxR;gx<=maxR;gx++) for(let gy=-maxR;gy<=maxR;gy++){
-    const cell=_snapGrid.get((Math.floor(lat*20)+gx)+":"+(Math.floor(lon*20)+gy));
+    const cell=_snapGrid.get((Math.floor(lat*20)+gx+1800)*10000+(Math.floor(lon*20)+gy+3600));
     if(!cell) continue;
     for(const [path,i] of cell){
-      const a=path.points[i-1],b=path.points[i];
+      const f=path.flat;
+      const aLat=f[(i-1)*2],aLon=f[(i-1)*2+1],bLat=f[i*2],bLon=f[i*2+1];
       const kx=111.32*Math.cos(lat*D2R),ky=110.54;
-      const ax=(a[1]-lon)*kx,ay=(a[0]-lat)*ky,bx=(b[1]-lon)*kx,by=(b[0]-lat)*ky;
+      const ax=(aLon-lon)*kx,ay=(aLat-lat)*ky,bx=(bLon-lon)*kx,by=(bLat-lat)*ky;
       const dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy||1e-9;
       const u=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L2));
       const px=ax+dx*u,py=ay+dy*u,d=Math.hypot(px,py);
       if(d>3) continue;
-      const segBearing=Math.atan2((b[1]-a[1])*Math.cos(a[0]*D2R),b[0]-a[0]);
+      const segBearing=Math.atan2((bLon-aLon)*Math.cos(aLat*D2R),bLat-aLat);
       let dir=1,penalty=0;
       if(isFinite(headingDeg)&&headingDeg!==null&&headingDeg!==undefined){
         const h=headingDeg*D2R;
@@ -1356,7 +1664,12 @@ function pbFields(buf){
 const pbGet=(buf,num)=>pbFields(buf).filter(f=>f[0]===num).map(f=>f[1]);
 const pbStr=b=>new TextDecoder().decode(b);
 async function fetchSNCF(){
-  const stops=window.GR_SNCF_STOPS||{};
+  // Station coordinates load lazily: download them in parallel with the
+  // trip updates and only interpolate once both are here. If the stops
+  // file fails, this throws and refreshOneFeed retries the whole feed —
+  // no crash, no silently-empty SNCF.
+  const stopsP=ensureSncfStops()
+    .catch(()=>{ throw new Error("SNCF station data (sncf-stops.js) failed to load"); });
   const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),20000);
   let buf;
   try{
@@ -1364,6 +1677,8 @@ async function fetchSNCF(){
     if(!r.ok) throw new Error("HTTP "+r.status);
     buf=new Uint8Array(await r.arrayBuffer());
   } finally{ clearTimeout(to); }
+  await stopsP;
+  const stops=window.GR_SNCF_STOPS||{};
   const SVC={OUI:["TGV inOui","highspeed"],OGO:["OUIGO","highspeed"],IC:["Intercités","mainline"],
              TER:["TER","mainline"],LYR:["TGV Lyria","highspeed"],ICE:["ICE","highspeed"]};
   const now=Date.now()/1000, out=[];
@@ -1845,6 +2160,19 @@ const MODEL_RULES=[
 const WAGON_MODELS=["sgnss_container","sgmmns_container","zacns_tank","zans_tank",
   "hbbillns_covered","eanos_open","falns_hopper","shimmns_coil","laaers_car","rgs_flat"];
 const modelBlobUrls={}; let modelsDataLoading=false;
+function applyFleetData(){
+  /* trains3d.js landed after boot: re-resolve every profile so fleet
+     stock/cars/colours match the fully-loaded build, and refresh the
+     already-drawn points, 2D coach icons and open inspector. */
+  if(typeof window==="undefined"||!window.GR_FLEET) return;
+  for(const t of TRAINS) t.profile=resolveStock(t);
+  if(pointCollection&&typeof Cesium!=="undefined")
+    for(const t of TRAINS){ const p=pointByTrain.get(t.id);
+      if(p) p.color=Cesium.Color.fromCssColorString(t.profile.body); }
+  if(map&&mapReady){ registerMapIcons(); updateTrains2d(true); }
+  if(state.selected) selectTrain(state.selected,false);
+  stockAudit();
+}
 function ensureModelsData(){
   if(window.GR_MODELS||modelsDataLoading) return;
   modelsDataLoading=true;
@@ -2067,7 +2395,7 @@ function refreshRail3d(){
   const h=cameraHeight();
   if(h>2500000){ // globe: corridor network lines only (all railway=rail)
     if(_rail3dKey==="globe") return; _rail3dKey="globe";
-    drawRail3d(CORRIDORS.map(c=>c.points));
+    drawRail3d(CORRIDORS.map(c=>c.flat));
     return;
   }
   const carto=viewer.camera.positionCartographic;
@@ -2099,13 +2427,18 @@ function drawRail3d(paths){
   if(railLines3d){ viewer.scene.primitives.remove(railLines3d); railLines3d=null; }
   const col=new Cesium.PolylineCollection();
   for(const pts of paths){
-    if(pts.length<2) continue;
+    // pts: flat Float64Array [lat,lon,...] (corridors) or [lat,lon] pairs (tiles)
+    const isFlat=pts instanceof Float64Array;
+    const n=isFlat?pts.length/2:pts.length;
+    if(n<2) continue;
     // simplify very dense corridor geometry for globe rendering
-    const step=pts.length>400?Math.ceil(pts.length/400):1;
+    const step=n>400?Math.ceil(n/400):1;
     const flat=[];
-    for(let i=0;i<pts.length;i+=step) flat.push(pts[i][1],pts[i][0]);
-    const last=pts[pts.length-1];
-    if(flat[flat.length-2]!==last[1]||flat[flat.length-1]!==last[0]) flat.push(last[1],last[0]);
+    for(let i=0;i<n;i+=step)
+      if(isFlat) flat.push(pts[i*2+1],pts[i*2]); else flat.push(pts[i][1],pts[i][0]);
+    const lastLat=isFlat?pts[(n-1)*2]:pts[n-1][0],
+          lastLon=isFlat?pts[(n-1)*2+1]:pts[n-1][1];
+    if(flat[flat.length-2]!==lastLon||flat[flat.length-1]!==lastLat) flat.push(lastLon,lastLat);
     col.add({positions:Cesium.Cartesian3.fromDegreesArray(flat),
       width:2.2,material:Cesium.Material.fromType("Color",
         {color:Cesium.Color.fromCssColorString("#f7c948").withAlpha(0.9)})});
@@ -2210,7 +2543,7 @@ function updateTrains3d(){
     const t=trains[slot];
     const mcars=modelPool[slot]||[];
     if(!t){ cars.forEach(e=>e.show=false); mcars.forEach(e=>e.show=false); return; }
-    const modelFile=(showModels&&slot<(IS_PHONE?3:8))?t.profile.fleet:null;
+    const modelFile=(showModels&&slot<(IS_PHONE?3:8)&&window.GR_FLEET)?t.profile.fleet:null;
     if(modelFile){
       // Real-meter GLB consist: ~18.5 m car spacing, scale 1 (no exaggeration)
       const f=GR_FLEET.F[modelFile];
@@ -2278,7 +2611,7 @@ function updateTrains3d(){
 /* =====================================================================
    2D — MapLibre: clustered head points, consist for selected/nearby
    ===================================================================== */
-let map=null,mapReady=false;
+let map=null,mapReady=false,_pendingMapView=null;
 function headsGeoJSON(){
   const features=[];
   for(const t of TRAINS){
@@ -2340,9 +2673,40 @@ function registerMapIcons(){
       data:cv.getContext("2d").getImageData(0,0,cv.width,cv.height).data},{pixelRatio:2});
   }
 }
+/* MapLibre JS+CSS (~258 KB gz) load on first 2D / 3D-World use only.
+   initMapLibre() is async with a single shared promise: concurrent
+   callers (mode switch, 3D World, filters) queue on the same load and
+   the map is created exactly once. */
+let _maplibrePromise=null;
+function ensureMapLibre(){
+  if(typeof maplibregl!=="undefined") return Promise.resolve();
+  if(_maplibrePromise) return _maplibrePromise;
+  _maplibrePromise=new Promise((resolve,reject)=>{
+    const css=document.createElement("link");
+    css.rel="stylesheet";
+    css.href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css";
+    document.head.appendChild(css);
+    const sc=document.createElement("script"); sc.async=true;
+    sc.src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js";
+    sc.onload=()=>resolve();
+    sc.onerror=()=>{ _maplibrePromise=null; sc.remove();
+      reject(new Error("MapLibre failed to load")); };
+    document.head.appendChild(sc);
+  });
+  return _maplibrePromise;
+}
 function initMapLibre(){
+  if(map) return Promise.resolve(map);
+  return ensureMapLibre()
+    .then(()=>{ if(!map) createMapLibre(); return map; })
+    .catch(e=>{ console.warn("[GloriusRails]",e);
+      worldToast("2D map failed to load — check your connection and tap 2D again");
+      return null; });
+}
+function createMapLibre(){
   if(map||typeof maplibregl==="undefined") return;
-  map=new maplibregl.Map({container:"map2d",center:[16,30],zoom:2.2,attributionControl:{compact:true},pixelRatio:Math.min(window.devicePixelRatio||1,IS_PHONE?2:2.5),
+  const pv=_pendingMapView||{lon:16,lat:30,zoom:2.2};
+  map=new maplibregl.Map({container:"map2d",center:[pv.lon,pv.lat],zoom:pv.zoom,attributionControl:{compact:true},pixelRatio:Math.min(window.devicePixelRatio||1,IS_PHONE?2:2.5),
     style:{version:8,glyphs:"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
       sources:{
         sat:{type:"raster",tiles:[TILES.esri.url],tileSize:256,maxzoom:18,attribution:TILES.esri.credit},
@@ -2498,6 +2862,7 @@ function getView(){
     return {lon,lat,zoom:Math.max(1,Math.min(17,Math.log2(40075016/Math.max(c.height,50))))};
   }
   if(map){ const c=map.getCenter(); return {lon:c.lng,lat:c.lat,zoom:map.getZoom()}; }
+  if(_pendingMapView) return _pendingMapView; // 2D still loading
   return {lon:16,lat:30,zoom:2};
 }
 function setView(lon,lat,zoom,animate){
@@ -2507,8 +2872,11 @@ function setView(lon,lat,zoom,animate){
     if(animate) viewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(lon,lat,height),duration:1.8});
     else viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(lon,lat,height)});
   } else if(map){
+    _pendingMapView={lon,lat,zoom};
     if(animate) map.flyTo({center:[lon,lat],zoom,duration:1800});
     else map.jumpTo({center:[lon,lat],zoom});
+  } else if(state.mode==="2d"){
+    _pendingMapView={lon,lat,zoom}; // applied when MapLibre finishes loading
   }
 }
 
@@ -2632,10 +3000,18 @@ $("modeSeg").addEventListener("click",e=>{
   $("cesiumContainer").style.display=state.mode==="3d"?"block":"none";
   $("map2d").style.display=state.mode==="2d"?"block":"none";
   $("tooltip").style.display="none";
-  if(state.mode==="2d"){ initMapLibre(); if(map) map.resize(); }
-  else if(viewer) viewer.resize();
-  if(!(state.buildings3d&&state.mode==="2d"))
+  if(state.mode==="2d"){
+    _pendingMapView=view;
+    initMapLibre().then(()=>{
+      if(state.mode!=="2d"||!map) return; // user already switched back
+      map.resize();
+      if(!state.buildings3d) setView(view.lon,view.lat,view.zoom,false);
+      updateTrains2d(true);
+    });
+  } else {
+    if(viewer) viewer.resize();
     setTimeout(()=>setView(view.lon,view.lat,view.zoom,false),60);
+  }
   updateTrains2d(true);
 });
 $("baseSeg").addEventListener("click",e=>{
@@ -2651,7 +3027,7 @@ $("stationBtn").onclick=()=>{
   $("stationBtn").textContent=state.showStations?"🚉 Stations ON ("+STATIONS.length.toLocaleString()+")":"🚉 Stations";
   applyStations3d(); applyStations2d();
 };
-let _worldToastT=null;
+let _worldToastT=null,_buildingsWait=false;
 function worldToast(msg){
   const el=$("worldToast"); el.textContent=msg; el.style.display="block";
   clearTimeout(_worldToastT); _worldToastT=setTimeout(()=>el.style.display="none",6000);
@@ -2683,12 +3059,15 @@ function applyBuildings3d(fromLoad){
     document.querySelector('#modeSeg [data-mode="2d"]').click();
   }
   initMapLibre();
-  if(!map||!map.getLayer||!map.getLayer("buildings-3d")){
+  if(!map||!mapReady||!map.getLayer||!map.getLayer("buildings-3d")){
+    // MapLibre script and/or style still loading: onMapReady re-applies
+    // 3D World when the style lands; this promise covers script load.
     worldToast("🌍 Loading 3D World…");
-    let tries=0; const iv=setInterval(()=>{ tries++;
-      if(!state.buildings3d||tries>60){ clearInterval(iv); return; }
-      if(map&&map.getLayer&&map.getLayer("buildings-3d")){ clearInterval(iv); applyBuildings3d(true); }
-    },500);
+    if(!_buildingsWait){
+      _buildingsWait=true;
+      initMapLibre().then(()=>{ _buildingsWait=false;
+        if(state.buildings3d&&mapReady) applyBuildings3d(true); });
+    }
     return;
   }
   for(const id of ["buildings-3d","forest-3d"])
@@ -2711,8 +3090,9 @@ $("googleSave").onclick=async()=>{
   if(!key){ alert("Paste your Google Maps API key first (Maps Tiles API enabled, billing on)."); return; }
   try{ localStorage.setItem("gr_google_key",key); }catch(e){}
   if(state.mode!=="3d") document.querySelector('#modeSeg [data-mode="3d"]').click();
-  initCesium();
   try{
+    if(window.GR_CESIUM_P) await window.GR_CESIUM_P; // Cesium loads async
+    initCesium();
     if(googleTileset) viewer.scene.primitives.remove(googleTileset);
     googleTileset=await Cesium.Cesium3DTileset.fromUrl(
       "https://tile.googleapis.com/v1/3dtiles/root.json?key="+encodeURIComponent(key),
@@ -2824,9 +3204,12 @@ function frame(now){
 
 /* ---------- Boot ---------- */
 function hideLoading(){ const el=$("loading"); el.style.opacity="0"; setTimeout(()=>el.style.display="none",650); }
-if(typeof Cesium==="undefined"){
-  $("loadingMsg").textContent="Could not load CesiumJS from CDN — GloriusRails needs internet for the real satellite map. Check your connection and reload.";
-} else {
+function bootCesium(){
+  if(typeof Cesium==="undefined"){
+    $("loadingMsg").textContent="Could not load CesiumJS from CDN — GloriusRails needs internet for the real satellite map. Check your connection and reload.";
+    scheduleGeometry(); // trains/tracks still upgrade; only the globe is missing
+    return;
+  }
   initCesium();
   // Start with an unselected world map. Never auto-open a generated train:
   // the former Frecciarossa hero could be an impossible synthetic FR number.
@@ -2834,7 +3217,22 @@ if(typeof Cesium==="undefined"){
   state.follow=false;
   $("inspector").classList.add("hidden");
   setTimeout(hideLoading,900);
+  scheduleGeometry(); // heavy geometry streams in after the globe is up
 }
+if(window.GR_CESIUM_P){
+  window.GR_CESIUM_P.then(bootCesium).catch(()=>{
+    $("loadingMsg").textContent="Could not load CesiumJS from CDN — GloriusRails needs internet for the real satellite map. Check your connection and reload.";
+    scheduleGeometry();
+  });
+  // If the CDN hangs, don't starve the geometry upgrade forever.
+  setTimeout(scheduleGeometry,6000);
+} else bootCesium();
+// Small lazy files right after first paint (fleet models data, SNCF
+// stations). The SNCF feed also awaits ensureSncfStops(), deduped.
+requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  ensureFleet().catch(()=>{});
+  ensureSncfStops().catch(()=>{});
+}));
 // Clock/animation + live feeds run regardless of the 3D CDN: train
 // positions are a function of real time, not of the renderer.
 updateCounter();
@@ -2846,15 +3244,36 @@ const wBtn=$("workerSave");
 if(wBtn) wBtn.onclick=()=>{ const v=(wIn.value||"").trim().replace(/\/+$/,"");
   try{ (v&&v!==WORKER_URL)?localStorage.setItem("gr_worker",v):localStorage.removeItem("gr_worker"); }catch(e){}
   workerBatch=0; refreshWorker(); refreshWorkerOthers(); };
-refreshWorker(); refreshWorkerOthers();
+refreshWorker(); // Italy live first, immediately
 setInterval(refreshWorker,15000);       // Italy batch rotation
-setInterval(refreshWorkerOthers,20000); // other countries, 3 per tick
+// Non-critical Worker countries stagger in a few seconds after boot so
+// they don't compete with Cesium/tiles/first live feeds; cadence after
+// that is unchanged (freshness preserved).
+setTimeout(()=>{
+  refreshWorkerOthers();
+  setInterval(refreshWorkerOthers,20000); // other countries, 3 per tick
+},4000);
+// Service worker: repeat visits serve static files from cache while
+// revalidating in the background (see sw.js). Registered after load so
+// it never competes with boot; update check on every visit.
+if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
+  const registerSW=()=>{
+    navigator.serviceWorker.register("sw.js")
+      .then(reg=>reg.update().catch(()=>{}))
+      .catch(()=>{});
+  };
+  if(document.readyState==="complete") registerSW();
+  else addEventListener("load",registerSW);
+}
 let resizeT=null;
 addEventListener("resize",()=>{ clearTimeout(resizeT); resizeT=setTimeout(()=>{
   if(viewer) viewer.resize(); if(map) map.resize(); },150); });
 addEventListener("orientationchange",()=>setTimeout(()=>{
   if(viewer) viewer.resize(); if(map) map.resize(); },300));
 window.GR={state,TRAINS,CORRIDORS,STATIONS,FEED_STATUS,selectTrain,setView,getView,headPos,visibleTrains,timetableRows,refreshLiveFeeds,
+  applyGeometry,ensureMapLibre,initMapLibre,
+  lazyState:()=>({geometryApplied,sncfStopsApplied,
+    fleetLoaded:!!window.GR_FLEET,maplibreLoaded:typeof maplibregl!=="undefined"}),
   setTimeScale,timeScale:()=>timeScale,stockAudit,modelForTrain,modelPool:()=>modelPool,consistPool:()=>consistPool,cameraHeight,simNowMs,updateScheduledPositions,spacingKmFor,recomputeDedupe,DEDUPE_STATS,applyBuildings3d,consistHeights,trackHeight,
   counts(){ const byRegion={},byCountry={};
     for(const t of TRAINS){ byRegion[t.region]=(byRegion[t.region]||0)+1; byCountry[t.country]=(byCountry[t.country]||0)+1; }
