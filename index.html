@@ -202,7 +202,7 @@
   <div><span class="dot" style="background:#ff3b30"></span>High-speed line</div>
   <div><span class="dot" style="background:#ffd60a"></span>Mainline passenger</div>
   <div><span class="dot" style="background:#bf5af2"></span>Freight corridor</div>
-  <div><span class="badge live">LIVE</span> real feed &nbsp;<span class="badge sched">SCHEDULED (EST.)</span> interpolated</div>
+  <div><span class="badge live">LIVE</span> real feed &nbsp;<span class="badge sched">MODELLED</span> corridor pattern, not a published service</div>
 </div>
 <div id="hint" class="glass">Drag to rotate · scroll to zoom · click any train dot<br>Satellite/Dark © Esri · Tracks (railway only, no tram/metro): Data © OpenStreetMap contributors · OpenFreeMap, style after OpenRailwayMap</div>
 <div id="jumpbar"></div>
@@ -229,7 +229,7 @@
    SCHEDULE-ESTIMATED: thousands of trains generated from ~300 real
    corridors worldwide (operator/service/headway/speed patterns,
    staggered both directions) and interpolated along the corridor.
-   They are tagged SCHEDULED (EST.) — never fake LIVE.
+   They are now tagged MODELLED · NOT LIVE; they are not published services.
    BLOCKED from browser (documented in README): Trenitalia ViaggiaTreno
    (no CORS headers; HTTPS Akamai-blocked), VIA Rail (no CORS), DB
    transport.rest (unreachable), most national APIs (key/agreement).
@@ -624,7 +624,7 @@ C("IT","Mercitalia Rail","Intermodal","freight",300,100,"freight",[["Trieste Cen
 C("IT","Mercitalia Rail","Container","freight",360,95,"freight",[["Livorno Centrale",43.548,10.304],["Pisa Centrale",43.708,10.398],["Firenze Santa Maria Novella",43.776,11.248],["Bologna Centrale",44.505,11.342]]);
 C("IT","Mercitalia Rail","Intermodal","freight",300,100,"freight",[["Domodossola",46.115,8.291],["Novara",45.453,8.619],["Milano Centrale",45.486,9.205]]);
 C("IT","Mercitalia Rail","Intermodal","freight",480,90,"freight",[["Napoli Centrale",40.852,14.272],["Roma Termini",41.901,12.502],["Firenze Santa Maria Novella",43.776,11.248],["Bologna Centrale",44.505,11.342],["Milano Centrale",45.486,9.205]]);
-/* Italy private / concessionary operators — SCHEDULED (EST.): none of
+/* Italy private / concessionary operators — MODELLED pattern markers: none of
    these publish a browser/Worker-reachable live feed today (Italo and
    FSE/EAV/ARST etc. are absent from ViaggiaTreno). Heavy rail only:
    metro/tram sections excluded. Trenord + Trenitalia TPER + OBB DO
@@ -1232,9 +1232,9 @@ function spacingKmFor(t,viewScaleKm){
   return Math.max(0.026,Math.min(viewScaleKm*0.08,0.12));
 }
 
-/* ---------- Generate schedule-estimated trains from corridors ----------
+/* ---------- Generate modelled corridor-activity markers ----------
    Every corridor gets trains in BOTH directions, staggered by its typical
-   headway, with fast + stopping patterns. These are SCHEDULED (EST.),
+   headway, with fast + stopping patterns. These are MODELLED PATTERNS,
    never LIVE. Deterministic seed so the world is stable between loads. */
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
 const rng=mulberry32(20261226);
@@ -1531,12 +1531,13 @@ async function fetchSwiss(){
 const WORKER_STATUS={state:"off",adapters:{},at:null,error:null};
 const WORKER_LIVE_COUNTRIES=new Set(); // >=25 worker-live: scheduled hidden (NOT Italy: live+private scheduled coexist)
 const WORKER_STORE=new Map(); // id -> {train, seenAt} accumulated across polls/batches
-const WORKER_TTL_MS=12*60*1000;
+const WORKER_TTL_MS=12*60*1000, WORKER_STALE_MS=8*60*1000;
 let workerBatch=0, workerBatches=18, workerBusy=false;
-function workerLiveCount(cc){ let n=0; for(const t of TRAINS) if(t.live&&t.country===cc&&String(t.feedKey||"").startsWith("worker-")) n++; return n; }
+function workerLiveCount(cc){ let n=0; for(const t of TRAINS) if(t.live&&!t.stale&&t.country===cc&&String(t.feedKey||"").startsWith("worker-")) n++; return n; }
 function syncWorkerTrains(){
   const now=Date.now();
   for(const [id,e] of WORKER_STORE) if(now-e.seenAt>WORKER_TTL_MS) WORKER_STORE.delete(id);
+  for(const e of WORKER_STORE.values()) e.train.stale=(now-e.seenAt)>WORKER_STALE_MS;
   for(let i=TRAINS.length-1;i>=0;i--)
     if(String(TRAINS[i].feedKey||"").startsWith("worker-")) TRAINS.splice(i,1);
   const byCountry={};
@@ -1630,7 +1631,7 @@ async function refreshOneFeed(key,label,fn){
       if(!fresh.length) throw new Error("feed returned 0 usable trains ("+raw.length+" raw)");
       const prev=new Map(TRAINS.filter(t=>t.feedKey===key).map(t=>[t.id,t]));
       for(const t of fresh){ const o=prev.get(t.id);
-        t.targetLat=t.lat; t.targetLon=t.lon;
+        t.targetLat=t.lat; t.targetLon=t.lon; t.stale=false; t.lastSeenAt=Date.now();
         if(o){ t.lat=o.lat; t.lon=o.lon; } }
       for(let i=TRAINS.length-1;i>=0;i--) if(TRAINS[i].feedKey===key) TRAINS.splice(i,1);
       TRAINS.push(...fresh);
@@ -1640,7 +1641,9 @@ async function refreshOneFeed(key,label,fn){
     }catch(e){ lastErr=e; if(attempt===0) await new Promise(r=>setTimeout(r,1500)); }
   }
   // Keep last-good trains on the map; show the error + stale count.
-  const kept=TRAINS.filter(t=>t.feedKey===key).length;
+  const keptTrains=TRAINS.filter(t=>t.feedKey===key);
+  for(const t of keptTrains) t.stale=true;
+  const kept=keptTrains.length;
   FEED_STATUS[key]={label,ok:false,count:kept,stale:kept>0,
     error:String(lastErr&&lastErr.message||lastErr),at:new Date()};
 }
@@ -1663,7 +1666,7 @@ function updateFeedStatus(){
   });
   let workerLines;
   if(WORKER_STATUS.state==="off")
-    workerLines="⚪ <b>Backend Worker</b>: not connected — IT/RO/ES/IE/CA/SEPTA + DB/SNCF/NS… stay SCHEDULED (EST.). Deploy cloudflare-worker.js (see BACKEND.md) and paste its URL above.";
+    workerLines="⚪ <b>Backend Worker</b>: not connected — IT/RO/ES/IE/CA/SEPTA + DB/SNCF/NS… have no connected live feed. Deploy cloudflare-worker.js (see BACKEND.md) and paste its URL above.";
   else if(WORKER_STATUS.state==="error")
     workerLines="🔴 <b>Backend Worker</b>: unreachable ("+WORKER_STATUS.error+") — scheduled world keeps running.";
   else if(WORKER_STATUS.state==="connecting")
@@ -1724,7 +1727,7 @@ function recomputeDedupe(force){
   const now=Date.now();
   if(!force&&now-_dedupeAt<8000) return DEDUPE_STATS;
   _dedupeAt=now;
-  const live=TRAINS.filter(t=>t.live&&isFinite(t.lat)&&isFinite(t.lon));
+  const live=TRAINS.filter(t=>t.live&&!t.stale&&isFinite(t.lat)&&isFinite(t.lon));
   const sched=TRAINS.filter(t=>!t.live);
   for(const t of sched){ t._dupHidden=false; t._dupReason=""; }
   const stats={hidden:0,byNumber:0,byOperator:0,byClass:0,byProximity:0,at:new Date().toISOString()};
@@ -1775,22 +1778,25 @@ function recomputeDedupe(force){
 function isVisible(t){
   const f=state.filters;
   if(!t.live && t._dupHidden) return false; // real live replaces estimated twin
-  return (t.type==="passenger"?f.passenger:f.freight) && (!f.liveOnly||t.live) &&
+  return (t.type==="passenger"?f.passenger:f.freight) && (!f.liveOnly||(t.live&&!t.stale)) &&
     (!f.operator||t.operator===f.operator) && (!f.cls||t.cls===f.cls) &&
     (!f.country||t.country===f.country) && (!f.region||t.region===f.region);
 }
 function visibleTrains(){ return TRAINS.filter(isVisible); }
 let fpsEMA=0;
 function updateCounter(){
-  const live=TRAINS.filter(t=>t.live).length;
+  const live=TRAINS.filter(t=>t.live&&!t.stale).length;
+  const stale=TRAINS.filter(t=>t.live&&t.stale).length;
+  const modelled=TRAINS.filter(t=>!t.live).length;
   const itLive=workerLiveCount("IT");
   $("counter").textContent=IS_PHONE
-    ? "🚆 "+TRAINS.length.toLocaleString()+" · 🟢 "+live.toLocaleString()+" LIVE"+(itLive?" · 🇮🇹 "+itLive.toLocaleString():"")
+    ? "🚆 "+TRAINS.length.toLocaleString()+" · 🟢 "+live.toLocaleString()+" LIVE"+(stale?" · ⚪ "+stale.toLocaleString()+" stale":"")+(itLive?" · 🇮🇹 "+itLive.toLocaleString():"")
     : "🚆 "+TRAINS.length.toLocaleString()+" trains tracked · 🟢 "+live.toLocaleString()+
-      " LIVE"+(itLive?" (🇮🇹 IT live "+itLive.toLocaleString()+")":"")+
-      " · 🟡 "+(TRAINS.length-live).toLocaleString()+" SCHEDULED (EST.) · showing "+visibleTrains().length.toLocaleString();
+      " LIVE"+(stale?" · ⚪ "+stale.toLocaleString()+" stale":"")+
+      (itLive?" (🇮🇹 IT live "+itLive.toLocaleString()+")":"")+
+      " · 🟡 "+modelled.toLocaleString()+" MODELLED PATTERNS · showing "+visibleTrains().length.toLocaleString();
   $("counter").title="Corridors: "+CORRIDORS.length+" · FPS ~"+Math.round(fpsEMA)+
-    " · "+DEDUPE_STATS.hidden+" scheduled twins hidden behind live trains";
+    " · "+DEDUPE_STATS.hidden+" modelled duplicates hidden behind current live trains";
 }
 function rebuildFilterOptions(){
   const fill=(id,values,allLabel)=>{
@@ -1887,8 +1893,8 @@ function addPoint(t){
   const p=pointCollection.add({id:t.id,
     position:Cesium.Cartesian3.fromDegrees(h.lon,h.lat,300),
     color:Cesium.Color.fromCssColorString(t.profile.body),
-    outlineColor:t.live?Cesium.Color.fromCssColorString("#34c759"):Cesium.Color.BLACK,
-    outlineWidth:t.live?1.5:0.8, pixelSize:(t.live?5:4)+(IS_PHONE?2:0),
+    outlineColor:t.live&&!t.stale?Cesium.Color.fromCssColorString("#34c759"):Cesium.Color.BLACK,
+    outlineWidth:t.live&&!t.stale?1.5:0.8, pixelSize:(t.live&&!t.stale?5:4)+(IS_PHONE?2:0),
     scaleByDistance:new Cesium.NearFarScalar(8e5,1.0,2.2e7,0.45)});
   pointByTrain.set(t.id,p);
 }
@@ -2034,7 +2040,7 @@ function initCesium(){
     if(tid){
       const t=TRAINS.find(x=>x.id===tid);
       tip.style.display="block"; tip.style.left=(move.endPosition.x+14)+"px"; tip.style.top=(move.endPosition.y+14)+"px";
-      tip.textContent=(t.live?"🟢 LIVE ":"🟡 EST. ")+t.name+" · "+t.operator+" · "+t.origin+" → "+t.destination;
+      tip.textContent=(t.live&&!t.stale?"🟢 LIVE ":t.live?"⚪ STALE ":"🟡 MODELLED ")+t.name+" · "+t.operator+" · "+t.origin+" → "+t.destination;
     } else tip.style.display="none";
   },Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 }
@@ -2278,7 +2284,7 @@ function headsGeoJSON(){
   for(const t of TRAINS){
     if(!isVisible(t)) continue;
     const h=headPos(t);
-    features.push({type:"Feature",properties:{id:t.id,name:t.name,color:t.profile.body,live:t.live?1:0},
+    features.push({type:"Feature",properties:{id:t.id,name:t.name,color:t.profile.body,live:t.live&&!t.stale?1:0},
       geometry:{type:"Point",coordinates:[h.lon,h.lat]}});
   }
   return {type:"FeatureCollection",features};
@@ -2527,9 +2533,11 @@ for(const [label,lon,lat,zoom] of JUMPS){
   };
   $("jumpbar").appendChild(b);
 }
-function badge(t){ return t.live
+function badge(t){ return t.live&&!t.stale
   ? '<span class="badge live">LIVE</span> <span class="badge conf">'+t.confidence+'% confidence</span>'
-  : '<span class="badge sched">SCHEDULED (EST.)</span> <span class="badge conf">'+t.confidence+'% confidence</span>'; }
+  : t.live
+    ? '<span class="badge sched">STALE FEED</span> <span class="badge conf">last known position</span>'
+    : '<span class="badge sched">MODELLED · NOT LIVE</span> <span class="badge conf">corridor pattern only</span>'; }
 function fmtTime(epochS){
   if(!epochS||!isFinite(epochS)) return "—";
   return new Date(epochS*1000).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
@@ -2551,21 +2559,7 @@ function timetableRows(t){
                              :"Scheduled pattern times."};
   }
   if(t.corridorId){
-    const c=corridorById[t.corridorId];
-    const names=t.dir>0?c.stops:[...c.stops].reverse();
-    const cum=t.dir>0?c.stopCum:[...c.stopCum].reverse().map(v=>c.lengthKm-v);
-    const legStart=t.legStartS||nowS, travel=t.travelS||3600;
-    let nextSet=false;
-    names.forEach((name,i)=>{
-      const frac=c.lengthKm?cum[i]/c.lengthKm:0;
-      const at=legStart+frac*travel+(t.delay||0)*60;
-      const isFirst=i===0,isLast=i===names.length-1;
-      let st="future";
-      if(at<nowS-60) st="done"; else if(!nextSet){ st="next"; nextSet=true; }
-      rows.push({name,arr:isFirst?0:at,dep:isLast?0:at+(isFirst?0:90),
-        delay:t.delay||0,state:st});
-    });
-    return {rows,note:"SCHEDULED (EST.) pattern timetable — derived from corridor length, service speed and this train's phase; not an operator-published timetable."};
+    return {rows:[],note:"This is modelled corridor activity, not a verified train service. GloriusRails does not have an operator-published timetable for this train, so it will not invent station departure/arrival times or delays."};
   }
   // Live train without published stop times: origin/destination + ETA estimate
   const hp=headPos(t);
@@ -2578,7 +2572,7 @@ function timetableRows(t){
 }
 function timetableHTML(t){
   const {rows,note}=timetableRows(t);
-  if(!rows.length) return '<div class="ttnote">No station data for this train.</div>';
+  if(!rows.length) return '<div class="ttnote">'+(note||"No verified station-time data is available for this train.")+'</div>';
   return '<table class="ttable"><tr><th>Station</th><th>Arr</th><th>Dep</th><th>Delay</th></tr>'+
     rows.map(r=>'<tr class="'+r.state+'"><td>'+(r.state==="next"?"▸ ":"")+r.name+"</td><td>"+
       fmtTime(r.arr)+"</td><td>"+fmtTime(r.dep)+'</td><td class="'+(r.delay>0?"dly":"")+'">'+
@@ -2834,8 +2828,11 @@ if(typeof Cesium==="undefined"){
   $("loadingMsg").textContent="Could not load CesiumJS from CDN — GloriusRails needs internet for the real satellite map. Check your connection and reload.";
 } else {
   initCesium();
-  const hero=TRAINS.find(t=>t.country==="IT"&&t.service==="Frecciarossa");
-  if(hero&&!IS_PHONE) selectTrain(hero.id,false); // phones: globe first, no sheet covering it
+  // Start with an unselected world map. Never auto-open a generated train:
+  // the former Frecciarossa hero could be an impossible synthetic FR number.
+  state.selected=null;
+  state.follow=false;
+  $("inspector").classList.add("hidden");
   setTimeout(hideLoading,900);
 }
 // Clock/animation + live feeds run regardless of the 3D CDN: train

@@ -166,3 +166,13 @@ dot on the map. France scheduled trains hide when SNCF live ≥25
   pitch60, buildings minzoom12/forest11. Verified Torino/Paris/NYC +
   mobile 390x844 (108 buildings rendered, 0 page errors). Free OSM
   buildings/forest/terrain; Google photorealistic still needs his key.
+
+
+## Reliability follow-up — 2026-12-28
+
+- Removed the boot-time desktop auto-selection of the first generated Italian Frecciarossa pattern (the source of the spurious FR train being preselected).
+- Reclassified corridor-generated train markers as `MODELLED · NOT LIVE`.
+- Removed model-derived station-by-station arrival/departure times for generated trains; inspector now clearly says no verified operator timetable is available.
+- Retained last-good feed records are visibly `STALE FEED` after a direct-feed failure; Worker records are stale after 8 minutes and expire after 12 minutes.
+- Current LIVE counts and LIVE-only filtering exclude stale records; stale positions are not used to suppress modelled markers in deduplication.
+- See `RELIABILITY_AUDIT.md` for scope and known limitations. This is not a worldwide feed certification: official live coverage and published timetables still need per-operator integrations and verification.

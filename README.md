@@ -10,29 +10,32 @@ rendered.
 > schedule-estimated everywhere else — honestly labelled. Real satellite
 > globe + real rail geometry (internet required, no API keys).
 
-## How many trains?
+## Important: what the train counts mean
 
-At load you get **≈3,900 trains** (live count in the top bar):
+The total map count is **not a count of verified operating trains**. Most
+non-live entries are modelled corridor-activity markers generated from
+typical headways and speeds. They help visualise railway corridors, but
+they are not operator-published services, departures, or confirmed trains
+running now. The app labels them **MODELLED · NOT LIVE** and does not
+invent station timetables for them.
 
-| Source | Trains | Badge |
-|---|---|---|
-| 🇺🇸 Amtrak via **Amtraker v3** (real GPS) | ~120 | 🟢 LIVE |
-| 🇫🇮 Finland VR via **Digitraffic** (real GPS) | ~135 | 🟢 LIVE |
-| 🇳🇴 Norway Vy / SJ Norge / Flytoget via **Entur** (real vehicle positions) | ~85 | 🟢 LIVE |
-| Schedule-interpolated from **384 real corridors** in 68 countries | 3,589 | 🟡 SCHEDULED (EST.) |
+Only feeds with a current successful update count as LIVE. If a feed fails,
+its retained last-known positions are marked **STALE FEED** and excluded
+from the current-live count. Feed coverage depends on operator APIs,
+regional scope, access keys, CORS/server availability, and service-day
+data. There is no single worldwide public real-time railway feed.
 
-Italy alone has **~860 scheduled trains** (Trenitalia + Italo + Trenord +
-Trenitalia TPER + private/concessionary operators: Ferrovie del Sud Est,
-EAV, SAD, Sistemi Territoriali, La Ferroviaria Italiana, Busitalia
-(FCU), Cotral Roma–Lido (Metromare)/Roma–Viterbo, Ferrovie della
-Calabria, ARST,
-Trentino Trasporti; private freight: Mercitalia, Rail Traction Company,
-Captrain, DB Cargo Italia, Oceanogate, InRail, Hupac — whole country,
-HS spine, Adriatic, Tyrrhenian, Brenner, Sicily, Sardinia, regional
-mesh) **plus several hundred real LIVE trains via the Worker** (below),
-Europe
-≈1,900, Asia ≈920, North America ≈640, Africa ≈100, Oceania ≈80,
-South America ≈65. Turin–Milan was only ever an example.
+## Historical implementation counts (not a current guarantee)
+
+The following counts were recorded during an earlier test. They are not
+a current live count or a worldwide coverage certification:
+
+| Source | Historical count | Data type |
+|---|---:|---|
+| 🇺🇸 Amtrak via **Amtraker v3** | ~120 | GPS feed |
+| 🇫🇮 Finland VR via **Digitraffic** | ~135 | GPS feed |
+| 🇳🇴 Norway Vy / SJ Norge / Flytoget via **Entur** | ~85 | Vehicle-position feed |
+| Corridor-generated patterns | ~3,589 | Modelled only; not verified services |
 
 ### How the estimated trains work
 
@@ -45,7 +48,7 @@ Turin–Milan Frecciarossa takes its real ~40–50 minutes end to end, slowing
 near stops; a clearly-labelled preview speed control (10×/60×) exists in
 Filters and is **off by default**. LIVE GPS trains interpolate between
 real polls at real speed. Estimated trains are **always** tagged
-`SCHEDULED (EST.)` with a confidence %; only real-feed trains get `LIVE`.
+`MODELLED · NOT LIVE` with a confidence %; only real-feed trains get `LIVE`.
 
 ### Why not literally *every* train on Earth, live?
 
@@ -78,7 +81,7 @@ key/agreement listed.
 |---|---|---|---|
 | 🇷🇴 Romania CFR | [FlashWebIT/cfr-iris-scraper](https://github.com/FlashWebIT/cfr-iris-scraper) (WTFPL) scraping CFR IRIS `appiris.infofer.ro` (ASP.NET `__VIEWSTATE` postbacks, station boards + train pages, ~7 min delay) | Server-side Flask scraper by design; no CORS; IRIS unreachable from build VM | Run/adapt the scraper in the backend (WTFPL — attribution to FlashWebIT), poll station boards for major stations, interpolate between stops. CFR station webcams: https://cfr.ro/camere-web-2/ (possible future station-cam layer; embed rights to confirm) |
 | 🇮🇹 Italy Trenitalia | ViaggiaTreno `viaggiatreno.it/infomobilita/resteasy/viaggiatreno/…` | Works over HTTP server-side (real train data), but **no CORS headers** and HTTPS is Akamai-blocked; mixed-content from an HTTPS page | Backend proxy adapter (poll `andamentoTreno`/`partenze` for major stations) |
-| 🇮🇹 Italo (NTV) + private/concessionary (FSE, EAV, GTT, SAD, ARST, FCU…) + private freight | — | No public live API; absent from ViaggiaTreno | Commercial agreement per operator; until then SCHEDULED (EST.) corridors in the dataset. Trenord + Trenitalia TPER + ÖBB-in-Italy DO come live via ViaggiaTreno `codiceCliente` (63/18/64) |
+| 🇮🇹 Italo (NTV) + private/concessionary (FSE, EAV, GTT, SAD, ARST, FCU…) + private freight | — | No public live API; absent from ViaggiaTreno | Commercial agreement per operator; until then MODELLED · NOT LIVE corridors in the dataset. Trenord + Trenitalia TPER + ÖBB-in-Italy DO come live via ViaggiaTreno `codiceCliente` (63/18/64) |
 | 🇩🇪 DB | `v6.db.transport.rest` (community HAFAS) / DB API Marketplace | transport.rest unreachable from build VM; official API needs key | DB API key + backend, or self-host transport.rest |
 | 🇫🇷 SNCF | `api.sncf.com` / Navitia | Key required | SNCF/Navitia API key (backend-held) |
 | 🇳🇱 NS | NS API portal | Key required | NS API key |
@@ -203,7 +206,7 @@ networks, incl. metro/tram we deliberately exclude) is built on
 OpenMapTiles/OSM, OpenRailwayMap), with positions classed
 **Live** (real GPS) / **Inferred** (realtime ops data, ML-estimated
 position) / **Scheduled** — the same honesty model as our
-LIVE vs SCHEDULED (EST.), with board-estimated in between. Their
+LIVE vs MODELLED · NOT LIVE, with board-estimated in between. Their
 `/api/` is disallowed in robots.txt, so we do **not** use their API;
 we integrated the same *agency* feeds directly, with attribution:
 
@@ -222,7 +225,7 @@ GTFS join to separate NS trains from bus/tram, TODO), Trafiklab SE,
 Rejseplanen DK, TfNSW/PTV AU, Auckland/Metlink NZ, TDX Taiwan,
 ODPT Japan (key, scaffolded), DB/SNCF/NS/Darwin (keys, scaffolded).
 Freight: trains.fyi is only adding it in 2026 — operators don't
-publish live freight positions; ours stays SCHEDULED (EST.).
+publish live freight positions; ours stays MODELLED · NOT LIVE.
 
 ## Roadmap to literally every train
 
